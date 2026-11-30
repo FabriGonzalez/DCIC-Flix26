@@ -16,6 +16,8 @@ export interface ChosenGenres {
   openEditor: () => void;
   closeEditor: () => void;
   save: (genres: string[]) => Promise<SaveResult>; // al guardar, cierra el editor
+  /** Un voto aceptado (202): ya no hace falta el onboarding, aunque el GET fue de antes. */
+  markVoted: (userId: string) => void;
 }
 
 const GenresContext = createContext<ChosenGenres | null>(null);
@@ -65,12 +67,22 @@ export function UserGenresProvider({ children }: { children: ReactNode }) {
     },
     [userId],
   );
+  // Un usuario nuevo puede elegirse en una ficha y votar ahí: el GET se hizo antes del voto,
+  // y al ir a la portada aparecería el onboarding. El voto todavía puede no estar guardado
+  // (lo guarda el ingest-consumer), así que no se vuelve a leer: se anota acá, como "Enviada".
+  const markVoted = useCallback((votedBy: string) => {
+    setFetched((previous) =>
+      previous?.userId === votedBy && previous.result.kind === "loaded"
+        ? { userId: votedBy, result: { kind: "loaded", data: { ...previous.result.data, hasVotes: true } } }
+        : previous,
+    );
+  }, []);
   const openEditor = useCallback(() => setEditorOpen(true), []);
   const closeEditor = useCallback(() => setEditorOpen(false), []);
 
   const value = useMemo(
-    () => ({ current, version, editorOpen, openEditor, closeEditor, save }),
-    [current, version, editorOpen, openEditor, closeEditor, save],
+    () => ({ current, version, editorOpen, openEditor, closeEditor, save, markVoted }),
+    [current, version, editorOpen, openEditor, closeEditor, save, markVoted],
   );
   return <GenresContext value={value}>{children}</GenresContext>;
 }

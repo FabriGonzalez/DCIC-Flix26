@@ -3,6 +3,7 @@ import { useId, useState, type FormEvent } from "react";
 import { usePendingVotes } from "./pending";
 import { useSystemStatus, type StatusResult } from "./status";
 import { useUser } from "./user";
+import { useUserGenres } from "./userGenresContext";
 import type { User } from "./users";
 import { MAX_COMMENT_LENGTH, sendVote, type VoteResult } from "./votes";
 
@@ -63,6 +64,7 @@ function blockedReason(status: StatusResult): string | null {
 function VoteFields({ movieId, user, previous }: { movieId: string; user: User; previous: PreviousVote | null }) {
   const { result: status, recheck } = useSystemStatus();
   const pendingVotes = usePendingVotes();
+  const { markVoted } = useUserGenres();
   const [rating, setRating] = useState<number | null>(previous?.rating ?? null);
   const [comment, setComment] = useState(previous?.comment ?? "");
   // Ya votó (antes, o recién con este formulario): votar de nuevo reemplaza ese voto.
@@ -92,6 +94,7 @@ function VoteFields({ movieId, user, previous }: { movieId: string; user: User; 
       if (result.kind === "accepted") {
         // Las reseñas lo muestran como "Enviada" sin volver a leer (S4).
         pendingVotes.add(result.vote);
+        markVoted(result.vote.userId); // con votos, el onboarding ya no aparece
         setVoted(true);
       }
       setOutcome(result);
