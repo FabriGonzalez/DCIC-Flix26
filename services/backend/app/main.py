@@ -1,5 +1,5 @@
 """backend: /health (D12), /status (status.py), /movies (catalog.py), la ficha (movie.py,
-reviews.py), las similares (similar.py), las filas por género (rankings.py), los votos (votes.py, publisher.py) y /users (users.py).
+reviews.py), las similares (similar.py), las filas por género (rankings.py), "Para vos" (for_you.py), los votos (votes.py, publisher.py) y /users (users.py).
 
 Críticas: Mongo, Rabbit y la topología. Informativa: el recommender. Si no está
 listo, el backend sigue sano y el catálogo, navegable.
@@ -23,7 +23,7 @@ from dcicflix_common import logging as logs
 from dcicflix_common.aio.service import DataService
 from dcicflix_common.config import ConfigError
 
-from app import catalog, movie, publisher, rankings, recommender as recommender_api, reviews, similar, status, users, votes
+from app import catalog, for_you, movie, publisher, rankings, recommender as recommender_api, reviews, similar, status, users, votes
 
 SERVICE = "backend"
 PORT = 8000
@@ -176,6 +176,29 @@ def create_app(on_fatal) -> FastAPI:
         except PyMongoError:
             response.status_code = 503
             return {"detail": "no se pudieron leer las filas por género"}
+
+    @app.get("/users/{user_id}/recommendations")
+    async def recommendations_for_user(user_id: str, response: Response) -> dict:
+        # Mientras se cargan los usuarios, "no existe" podría ser falso (igual que el voto).
+        if not user_loader.loaded:
+            response.status_code = 503
+            return {"detail": "los usuarios se están cargando"}
+        try:
+            if not await recommendations_ready():
+                response.status_code = 409
+                return NOT_READY
+            found = await for_you.for_user(http, recommender_url, data.mongo, user_id)
+        except recommender_api.RecommenderUnavailable as exc:
+            log.warning("para vos sin recommender: %s", exc)
+            response.status_code = 503
+            return UNAVAILABLE
+        except PyMongoError:
+            response.status_code = 503
+            return {"detail": "no se pudieron leer las recomendaciones"}
+        if found is None:
+            response.status_code = 404
+            return {"detail": "no existe el usuario"}
+        return found
 
     return app
 
