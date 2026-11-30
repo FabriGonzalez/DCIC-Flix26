@@ -86,7 +86,10 @@ function formatRuntime(minutes: number): string {
 
 function Detail({ movie }: { movie: MovieDetail }) {
   const title = movie.title ?? "Sin título";
-  const facts = [movie.year, movie.runtime !== null && formatRuntime(movie.runtime), movie.rated].filter(Boolean).join(" · ");
+  // En las series la duración a veces es un episodio y a veces el total: no se muestra.
+  const isSeries = movie.type === "series";
+  const runtime = !isSeries && movie.runtime !== null && formatRuntime(movie.runtime);
+  const facts = [isSeries && "Serie", movie.year, runtime, movie.rated].filter(Boolean).join(" · ");
   const people: [string, string[]][] = [
     ["Dirección", movie.directors],
     ["Elenco", movie.cast],

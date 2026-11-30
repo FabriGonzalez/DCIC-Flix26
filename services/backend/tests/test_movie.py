@@ -16,6 +16,7 @@ CLEAN = {
     "imdb": {"rating": 9.2, "votes": 1_000_000},
     "plot": "Corta.",
     "fullplot": "Larga.",
+    "type": "movie",
     "runtime": 175,
     "rated": "R",
     "directors": ["Francis Ford Coppola"],
@@ -38,6 +39,7 @@ def test_clean_movie_passes_as_is():
     assert movie.to_detail(CLEAN) == {
         **catalog.to_card(CLEAN),
         "plot": "Larga.",
+        "type": "movie",
         "runtime": 175,
         "rated": "R",
         "directors": ["Francis Ford Coppola"],
@@ -52,6 +54,7 @@ def test_clean_movie_passes_as_is():
 def test_missing_fields_are_null_or_empty():
     result = movie.to_detail({"_id": ID})
     assert result["plot"] is None
+    assert result["type"] is None
     assert result["runtime"] is None
     assert result["rated"] is None
     assert result["directors"] == result["cast"] == result["countries"] == result["languages"] == []
@@ -67,6 +70,15 @@ def test_short_plot_when_full_is_missing_or_blank():
 @pytest.mark.parametrize("runtime", ["1h 30min", "90", 0, -5, True])  # formas del crudo (P2)
 def test_runtime_outside_contract_is_null(runtime):
     assert detail(runtime=runtime)["runtime"] is None
+
+
+def test_series_type_passes():
+    assert detail(type="series")["type"] == "series"
+
+
+@pytest.mark.parametrize("type_", ["Series", "episode", 1])
+def test_type_outside_contract_is_null(type_):
+    assert detail(type=type_)["type"] is None
 
 
 def test_rated_not_uppercase_is_null():

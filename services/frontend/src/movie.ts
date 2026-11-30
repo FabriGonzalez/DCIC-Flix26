@@ -5,6 +5,7 @@ import type { MovieCard } from "./movies";
 
 export interface MovieDetail extends MovieCard {
   plot: string | null;
+  type: "movie" | "series" | null;
   runtime: number | null; // minutos
   rated: string | null;
   directors: string[];

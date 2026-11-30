@@ -33,6 +33,8 @@ def to_detail(document: dict) -> dict:
         **catalog.to_card(document),
         # fullplot es la versión larga; cuando falta (≈300 películas) queda la corta.
         "plot": _text(document.get("fullplot")) or _text(document.get("plot")),
+        # En las series runtime a veces es un episodio y a veces el total: el frontend no lo muestra.
+        "type": document.get("type") if document.get("type") in ("movie", "series") else None,
         "runtime": _positive_int(document.get("runtime")),
         # El contrato la garantiza en mayúsculas (A20): en el crudo, "Unrated" no cumple.
         "rated": rated if rated is not None and rated == rated.upper() else None,

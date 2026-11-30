@@ -195,7 +195,7 @@ Cada película tiene su página en `/movies/{id}`, con sus datos, la sinopsis y 
 
 `GET /movies/{id}` (en el `frontend`, `/api/movies/{id}`):
 
-- `200` con los campos del catálogo más `plot` (`fullplot` si existe, si no `plot`), `runtime` (minutos), `rated`, `directors`, `cast`, `countries`, `languages`, `imdbVotes` y `awards` (texto). Lo que no cumple el contrato sale `null` o lista vacía. El `id` puede no ser el pedido (copia fusionada).
+- `200` con los campos del catálogo más `plot` (`fullplot` si existe, si no `plot`), `type` (`movie` o `series`), `runtime` (minutos; en las series a veces es un episodio y a veces el total, por eso la ficha no lo muestra), `rated`, `directors`, `cast`, `countries`, `languages`, `imdbVotes` y `awards` (texto). Lo que no cumple el contrato sale `null` o lista vacía. El `id` puede no ser el pedido (copia fusionada).
 - `404 {"detail": "..."}` si el id no es válido o no existe.
 - `503 {"detail": "..."}` si Mongo no responde.
 
