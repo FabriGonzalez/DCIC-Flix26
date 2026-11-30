@@ -281,6 +281,22 @@ a.movie:focus-visible {
   margin-bottom: 1rem;
 }
 
+/* "Para vos" va arriba de las filas por género, separada como una fila más. */
+.for-you {
+  margin-bottom: 1.75rem;
+}
+
+/* "Porque votaste…": debajo del año y el puntaje, en dos líneas como máximo. */
+.movie p.note {
+  margin-top: 0.2rem;
+  font-size: 0.75rem;
+  color: var(--accent);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .movie-row + .movie-row {
   margin-top: 1.75rem;
 }
