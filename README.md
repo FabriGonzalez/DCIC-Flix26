@@ -188,7 +188,7 @@ Cada película tiene su página en `/movies/{id}`, con sus datos, la sinopsis y 
 
 - **Copias duplicadas:** si el id es de una copia descartada en la fusión (A5), el `backend` devuelve la película ganadora (`mergedInto`), con su id, y el `frontend` corrige la URL. Así, un link guardado antes de la limpieza sigue funcionando. El contrato garantiza que `mergedInto` apunta a una película activa: se sigue un solo salto.
 - **Reseñas durante la limpieza:** se muestran las crudas, validadas. Pueden verse comentarios basura, anónimas o votos repetidos hasta que termine; el aviso de estado lo explica.
-- **Reseñas incompletas:** el soft delete es lo único que saca una reseña. `commentHidden` oculta solo el texto (quedan nombre, estrellas y fecha), y `rating: null` (sin LLM) solo las estrellas ("Sin puntaje").
+- **Reseñas incompletas:** el soft delete es lo único que saca una reseña. `commentHidden` oculta solo el texto (quedan nombre, estrellas y fecha), y `rating: null` (sin rating ni del texto ni del LLM) solo las estrellas ("Sin puntaje").
 - **Total:** sale del conteo de reseñas activas, no de `num_mflix_comments`, que no cuenta las de comentario oculto.
 - **Nombre:** las reseñas del dataset lo traen. Las que crea el `ingest-consumer` tienen solo `user_id`, y el nombre se busca en `users`: una consulta para todas, y ninguna si no hay de esas.
 - **Privacidad:** la API no devuelve `user_email`.
@@ -338,7 +338,7 @@ El `cleaning-agent` limpia el dataset una sola vez, en el primer arranque. El de
 - **Nada se borra:** los descartes son soft delete (`deleted: true` y `deletedReason`). Todo servicio que lee filtra `{ deleted: false }`.
 - **Auditoría:** un registro por documento en `audit`, con campo, regla, valor original y valor nuevo de cada cambio. Es lo que muestra `/audit`.
 - **Caídas:** si se cae a mitad, repite todo desde el crudo, porque correr la limpieza dos veces da lo mismo que una. `data.cleaned` sale al menos una vez.
-- **Sin LLM:** las reseñas cuyo rating no se recupera del texto quedan con `rating: null` (1.884). El contrato lo admite mientras el LLM esté en pausa.
+- **LLM (Google Gemini):** a las 1.884 reseñas activas cuyo rating no recupera la regex, el LLM les infiere uno del comentario, con una justificación que queda en la auditoría (regla B15). Va en lotes de 25 con respuesta en JSON validada y prueba varios modelos en orden si uno no responde (`LLM_MODELS`). Las respuestas se guardan en `llmCache`, así que repetir la limpieza no las vuelve a pagar. Sin `LLM_API_KEY`, o si se agota la cuota de todos los modelos, las que falten quedan con `rating: null` y la limpieza termina igual. El detalle está en [ANOMALIAS](analysis/ANOMALIAS.md), sección 7.
 
 ### Auditoría (`/audit`)
 
@@ -359,11 +359,9 @@ La duración que muestra es la de la última corrida: si la limpieza se repitió
 
 Decisiones abiertas:
 
-- **LLM:** se asume API externa con API key, a confirmar con la cátedra. Si pasa a ser un modelo local, se agrega un contenedor `ollama` y se elimina `egress-net`.
-- **API key del LLM para la evaluación:** cómo la obtiene la cátedra (key propia, una key del grupo con límite de gasto, o modelo local).
+- **API key del LLM para la evaluación:** por ahora va en `.env`. A consultar con la cátedra: pasarle un `.env` armado con la entrega, o una key de un proyecto de Google sin facturación incluida en el repo (en un repo público queda expuesta, así que solo si se acepta que puedan agotarle la cuota).
 
 Secciones a completar con la implementación:
 
-- Uso del LLM en `cleaning-agent` (en pausa hasta definir el proveedor).
 - Estrategia del motor de recomendaciones y justificación del modelo: está completa en [docs/recomendador.md](docs/recomendador.md), con la implementación en la sección 9.6. Falta resumirla acá.
 - Integraciones con LLM en la interfaz (traducción, chat).

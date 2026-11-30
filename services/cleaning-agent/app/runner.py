@@ -1,8 +1,8 @@
 """Orden de la limpieza contra la base, con la marca de limpieza.
 
-    sin marca / pending ──▶ running ──▶ copia cruda ──▶ limpia y escribe ──▶ done
-                              ▲                                    │
-                              └──── caída: al reiniciar, se repite ┘
+    sin marca / pending ──▶ running ──▶ copia cruda ──▶ limpia, LLM y escribe ──▶ done
+                              ▲                                             │
+                              └───────────── caída: al reiniciar, se repite ┘
 
 La marca guarda además:
 - rawCopied: la copia cruda está completa. Desde ahí nunca se vuelve a copiar, porque
@@ -17,13 +17,17 @@ import time
 from pymongo.database import Database
 
 from app import store
+from app.inference import Rater, applyInferences, inferRatings
 from app.pipeline import clean
 
 log = logging.getLogger(__name__)
 
 
-def runCleaning(db: Database) -> None:
-    """Limpia si la marca no dice done. Repetible: tras una caída, se vuelve a llamar."""
+def runCleaning(db: Database, rater: Rater | None = None) -> None:
+    """Limpia si la marca no dice done. Repetible: tras una caída, se vuelve a llamar.
+
+    Sin `rater` (sin LLM_API_KEY) se saltea la inferencia: esas reseñas quedan en null.
+    """
     state = store.readState(db)
     if state["status"] == store.DONE:
         log.info("marca done: la limpieza ya se hizo")
@@ -39,6 +43,14 @@ def runCleaning(db: Database) -> None:
 
     movies, reviews = store.readRaw(db)
     result = clean(movies, reviews, datasetCreated(reviews))
+    if rater is None:
+        log.warning("sin LLM: las reseñas sin rating quedan en null")
+    else:
+        inferences = inferRatings(
+            result.reviews, rater, store.readLlmCache(db), lambda answers: store.saveLlmAnswers(db, answers)
+        )
+        for reviewId, changes in applyInferences(result.reviews, inferences).items():
+            result.reviewChanges.setdefault(reviewId, []).extend(changes)
     store.replaceDocuments(db, store.MOVIES, result.movies)
     store.replaceDocuments(db, store.REVIEWS, result.reviews)
     store.writeAudit(db, store.MOVIES, result.movieChanges)

@@ -12,6 +12,7 @@ from pymongo import ReplaceOne
 from pymongo.database import Database
 
 from app.changes import Change
+from app.inference import Inference, cacheKey
 
 MOVIES = "movies"
 REVIEWS = "reviews"
@@ -19,6 +20,8 @@ RAW = {MOVIES: "moviesRaw", REVIEWS: "reviewsRaw"}
 AUDIT = "audit"
 STATE = "cleaning"
 STATE_ID = "state"
+# Respuestas del LLM: sobreviven a la repetición de la limpieza, para no pagarlas dos veces.
+LLM_CACHE = "llmCache"
 
 # Valores de la marca (README, "Estado del sistema"). Sin documento equivale a pending.
 PENDING, RUNNING, DONE = "pending", "running", "done"
@@ -60,6 +63,31 @@ def writeAudit(db: Database, collection: str, changesById: dict[object, list[Cha
         for docId, changes in changesById.items()
     )
     _bulkReplace(db, AUDIT, records)
+
+
+def readLlmCache(db: Database) -> dict[tuple[str, str, int], Inference]:
+    return {
+        (doc["_id"], doc["commentHash"], doc["promptVersion"]): Inference(doc["rating"], doc["reason"], doc["model"])
+        for doc in db[LLM_CACHE].find()
+    }
+
+
+def saveLlmAnswers(db: Database, answers: list[tuple[dict, Inference]]) -> None:
+    """Una entrada por reseña. Una respuesta nueva (otro texto u otro prompt) pisa la vieja."""
+    docs = []
+    for review, inference in answers:
+        reviewId, commentHash, promptVersion = cacheKey(review)
+        docs.append(
+            {
+                "_id": reviewId,
+                "commentHash": commentHash,
+                "promptVersion": promptVersion,
+                "rating": inference.rating,
+                "reason": inference.reason,
+                "model": inference.model,
+            }
+        )
+    _bulkReplace(db, LLM_CACHE, docs)
 
 
 def _bulkReplace(db: Database, name: str, docs: Iterable[dict]) -> None:

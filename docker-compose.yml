@@ -204,7 +204,7 @@ services:
     depends_on: *data-depends-on
     healthcheck: *worker-healthcheck
 
-  # Stub conectado (D1). egress-net: salida a la API del LLM.
+  # egress-net: salida a la API del LLM (Gemini).
   cleaning-agent:
     build:
       context: .
@@ -213,6 +213,7 @@ services:
     environment:
       <<: [*mongo-env, *rabbit-env, *log-env]
       LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODELS: ${LLM_MODELS:-}
     networks:
       - internal-net
       - egress-net

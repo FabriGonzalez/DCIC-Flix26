@@ -38,7 +38,7 @@ Define **qué** tiene que corregir el `cleaning-agent`, **en qué orden** y **c�
 | :-- | :-- | :-- | --: | :-- | :-- | :-- |
 | B4 | `user_id` | Vacío o `usr_0000` (anónimas) | 459 | Soft delete | decidida | 3.6 |
 | B11 | `movie_id` | Apunta a una película inexistente | 350 | Soft delete | decidida | 3.3 |
-| B5, B6, B14 | `rating` | Fuera de 1–5, `null`, texto | 1.211 + 928 + 873 | Texto → número; inválidos → regex "N stars" → LLM | decidida | 3.5, 3.7, 5.3 |
+| B5, B6, B14, B15 | `rating` | Fuera de 1–5, `null`, texto | 1.211 + 928 + 873 | Texto → número; inválidos → regex "N stars" → LLM (B15) | decidida | 3.5, 3.7, 5.3 |
 | B7, B8 | `comment` | Basura o sin contenido | 1.583 | Ocultar el comentario; el voto se queda | decidida | 3.1 |
 | B12 | — | Sin rating válido ni comentario útil | 0 | Soft delete | decidida | 5.3 |
 | B2, B9, B10 | `date` | Formatos mezclados, `yesterday`, `circa`, futuras | 910 + 30 | Normalizar; lo imposible → `null` | decidida | 3.2 |
@@ -161,7 +161,7 @@ Se guarda como `Date`. Viene como texto en 2 formatos, y comparar texto puede or
 
 - **Texto → número (B14):** 873 ratings como `'4'`.
 - **Fuera de 1–5 → `null` (B5):** 1.211 reseñas con 10, 100, 999, -1, 0 o 6. No son otra escala: las reseñas con `10` dicen "4 stars" en el texto. Es ruido.
-- **Recuperación:** de las 2.139 reseñas que quedan sin rating válido, 245 se recuperan con una regex que busca "N stars" en el texto (B6; coincide con el rating real en el 99,6 % de los casos válidos). Las 1.894 restantes tienen un comentario útil y el rating se infiere con el **LLM**.
+- **Recuperación:** de las 2.139 reseñas que quedan sin rating válido, 245 se recuperan con una regex que busca "N stars" en el texto (B6; coincide con el rating real en el 99,6 % de los casos válidos). Las 1.894 restantes tienen un comentario útil y el rating se infiere con el **LLM** (B15; ver sección 7, "LLM con Gemini").
 
 ### B7, B8 · Comentarios basura
 
@@ -251,7 +251,7 @@ Lo que cualquier servicio puede asumir sobre la base después de la limpieza.
 
 | Campo | Tipo | Garantía |
 | :-- | :-- | :-- |
-| `rating` | `int` 1–5, o `null` sin LLM | Puede venir del texto (regex o LLM); el origen queda en la auditoría. `null` solo en reseñas activas cuyo rating no se pudo recuperar con la regex mientras el LLM no esté habilitado (1.884). |
+| `rating` | `int` 1–5, o `null` | Puede venir del texto (regex o LLM); el origen queda en la auditoría. `null` solo en reseñas activas cuyo rating no recuperó la regex y tampoco el LLM: sin `LLM_API_KEY` (1.884), si el modelo responde que el texto no alcanza, o si se agotó la cuota de todos los modelos. |
 | `date` | `Date` o `null` | `null` si la fecha original era imposible o desconocida. |
 | `datePrecision` | `"day"`, `"year"` o `null` | `"year"` para las `circa`: el frontend muestra solo el año. `null` si y solo si `date` es `null`. |
 | `deleted` | `bool` | `true` si la reseña se descartó. |
@@ -288,13 +288,14 @@ Decisiones que el análisis no definía y aparecieron al escribir el código. La
 - **Caída a mitad de la limpieza: se repite desde el crudo, no se retoma.** Antes de escribir nada, el agente copia `movies` y `reviews` a `moviesRaw` y `reviewsRaw` (una sola vez; la marca registra que la copia está completa y nunca se vuelve a copiar desde `movies`, que podría estar a medio limpiar). Cada corrida lee de esa copia, reemplaza cada documento por `_id` y escribe la auditoría sin duplicados, así que correrla dos veces da lo mismo que una. Si al arrancar la marca dice `running`, se repite todo. **Todo servicio que lee usa `movies` y `reviews`; las copias `Raw` son solo del agente.**
   - **Por qué no se retoma desde donde quedó (puntos de control):** la limpieza es global, no se divide en lotes independientes. La fusión de duplicados cambia películas y reseñas a la vez, y el contador de reseñas depende de todas las reseñas, así que no hay un "lote 3 de 10" que se pueda dar por terminado. Además, rehacer las reglas cuesta segundos: retomar agrega complejidad sin ahorrar tiempo.
   - **Otras opciones descartadas:** escribir en colecciones aparte y renombrarlas al final (el renombre es atómico por colección, pero no entre `movies`, `reviews` y la auditoría: una caída entre dos renombres pierde el crudo de una sola) y transacciones (el Mongo del compose no es replica set, y una transacción de 80.000 documentos choca con sus límites).
-  - **Pendiente para el LLM:** repetir no puede significar volver a pagar ≈1.900 llamadas; sus respuestas se guardan para reusarlas (se define al implementarlo).
+  - **El LLM no se vuelve a pagar:** sus respuestas se guardan en `llmCache` apenas llegan, y al repetir se reusan (sección 7, "LLM con Gemini").
 - **Colecciones nuevas del agente.** Además de `moviesRaw` y `reviewsRaw` (solo del agente):
 
   | Colección | Documento | Quién la lee |
   | :-- | :-- | :-- |
   | `cleaning` | Uno solo, `_id: "state"`: `status` (`pending`, `running` o `done`; sin documento equivale a `pending`), `rawCopied`, `eventPublished`, `startedAt`, `finishedAt` | El `backend` (`status`, para `GET /status`) y el `recommender` (¿`done`?) |
   | `audit` | Uno por documento con cambios: `_id` (el de la película o la reseña), `collection` (`"movies"` o `"reviews"`) y `changes`, una lista de `{field, rule, before, after, note}` en orden | El `backend`, para `/audit` |
+  | `llmCache` | Uno por reseña que se le preguntó al LLM: `_id` (el de la reseña, como texto), `commentHash`, `promptVersion`, `rating`, `reason`, `model` | Solo el agente |
 
 - **`data.cleaned` sale al menos una vez, no exactamente una.** La marca anota si el evento salió (`eventPublished`). Si el agente se cae entre guardar `done` y publicar, al arrancar ve `done` sin publicar y publica. Si la limpieza se repite tras una caída, también vuelve a publicar. **El `recommender` tiene que tolerar un evento repetido**: hoy lo cumple, porque cada `data.cleaned` recalcula todo desde la base. El mensaje es JSON con la hora de fin: `{"finishedAt": "2026-11-20T20:23:33.962000"}`.
 - **Si la limpieza falla** (por ejemplo, se cae Mongo mientras escribe), el proceso termina con código 1, Docker lo reinicia y la limpieza se repite desde el crudo. Comprobado deteniendo Mongo en plena limpieza.
@@ -304,7 +305,17 @@ Decisiones que el análisis no definía y aparecieron al escribir el código. La
 - **Decisión:** el LLM queda en pausa hasta definir el proveedor y la key. Sin `LLM_API_KEY`, las 1.884 reseñas activas cuyo rating no recupera la regex (B6) quedan con `rating: null`, y la marca `done` y `data.cleaned` se emiten igual. Reemplaza la aclaración "LLM obligatorio" del 2026-11-19.
 - **Por qué:** la app tiene que funcionar sin API key (README, D15), así que el contrato no puede prometer algo que depende de ella. `null` ya significa "no se sabe" en todo el contrato.
 - **Qué hacen los que leen:** no cuentan esas reseñas como votos. Cómo se muestran (por ejemplo, el comentario sin estrellas) lo define el `frontend`. El `recommender` ya las descarta (recomendador, pendiente 10).
-- **Cuando se habilite el LLM:** vuelve a valer "toda reseña activa tiene `rating` de 1 a 5".
+- **Cuando se habilite el LLM:** las 1.884 se le preguntan al LLM. Igual pueden quedar algunas en `null` (sección siguiente).
+
+### LLM con Gemini (2026-11-30)
+
+- **Proveedor:** Google Gemini por API, con la key en `LLM_API_KEY` (`.env`). Cómo le llega la key a la cátedra está pendiente de consultar (README, "Pendiente").
+- **Regla B15:** a las reseñas activas, sin rating después de B5 y B6 y con comentario útil, el LLM les propone un rating de 1 a 5 y una justificación breve en castellano. Se le pide que juzgue solo por el texto, no por lo que sabe de la película. Si el texto no alcanza, responde `null` y la reseña queda en `null`.
+- **Auditoría:** cada rating inferido es un cambio `rating: null → N` con regla `B15`, y en `note` el modelo y la justificación (`"gemini-3.5-flash-lite: Elogia la fotografía y el elenco."`). Es lo que la consigna pide ver en `/audit` como "justificaciones de inferencia".
+- **Lotes de 25 reseñas por pedido, con respuesta en JSON con esquema fijo:** son ≈76 pedidos en lugar de 1.884, para entrar en los límites de la capa gratuita y en los 10 minutos de arranque. Cada respuesta se valida igual: un id inventado o repetido, o un rating fuera de 1–5, se descarta y esa reseña queda en `null`.
+- **Fallback entre modelos:** cada pedido prueba los modelos en orden (por defecto `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3.6-flash`; se cambian con `LLM_MODELS`). Ante 429 (cuota), 5xx, timeout o 404 (modelo dado de baja) pasa al siguiente, porque cada modelo tiene su propia cuota. Si fallan todos, espera 60 s y repite la vuelta, hasta 3 veces: el límite por minuto se renueva solo. Un 400, 401 o 403 corta enseguida, porque fallaría igual con cualquier modelo.
+- **Si se agota la cuota de todos los modelos, la limpieza termina igual:** lo respondido hasta ese momento se aplica y el resto queda en `null`. Se eligió no esperar la cuota del día siguiente porque eso dejaría el sistema entero sin arrancar durante horas. La marca `done` y `data.cleaned` salen con la inferencia terminada (o cortada).
+- **Caché (`llmCache`):** cada lote respondido se guarda antes de pedir el siguiente. Si el agente se cae y repite la limpieza, solo pide lo que falta. Una respuesta guardada vale solo si coinciden la reseña, el hash del comentario y la versión del prompt: cambiar el prompt obliga a volver a preguntar.
 
 ## 8. Pendientes
 
