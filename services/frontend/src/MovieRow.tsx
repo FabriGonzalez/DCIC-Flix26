@@ -8,7 +8,15 @@ import type { MovieCard } from "./movies";
  * Fila de tarjetas que se desplaza de costado (filas por género, similares). Las flechas
  * aparecen solo si hay algo más para ese lado; en pantallas táctiles se desliza con el dedo.
  */
-export function MovieRow({ title, movies }: { title: ReactNode; movies: MovieCard[] }) {
+export function MovieRow({
+  title,
+  movies,
+  noteOf,
+}: {
+  title: ReactNode;
+  movies: MovieCard[];
+  noteOf?: (movie: MovieCard) => string | null; // una línea más en la tarjeta (Card, `note`)
+}) {
   const scroller = useRef<HTMLUListElement>(null);
   const [edges, setEdges] = useState({ start: true, end: true });
 
@@ -42,7 +50,7 @@ export function MovieRow({ title, movies }: { title: ReactNode; movies: MovieCar
         <ul className="row-scroll" ref={scroller} onScroll={updateEdges}>
           {movies.map((movie) => (
             <li key={movie.id}>
-              <Card movie={movie} />
+              <Card movie={movie} note={noteOf?.(movie)} />
             </li>
           ))}
         </ul>

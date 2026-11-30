@@ -93,6 +93,14 @@ async def list_users(mongo: AsyncMongoClient, query: str) -> dict:
     }
 
 
+def votes_filter(user_id: str) -> dict:
+    """Los votos activos del usuario, como los cuenta el recommender (services/recommender/app/store.py).
+
+    Usa el índice por user_id (dataset/mongo-init.sh).
+    """
+    return {"user_id": user_id, "deleted": False, "rating": {"$in": [1, 2, 3, 4, 5]}}
+
+
 async def names(mongo: AsyncMongoClient, user_ids: set[str]) -> dict[str, str]:
     """El nombre de cada id. Los que no existen no figuran."""
     cursor = mongo.get_default_database()[COLLECTION].find({"_id": {"$in": list(user_ids)}}, {"name": 1})

@@ -225,13 +225,13 @@ Películas por género en el crudo, una copia por `imdb.id`:
 
 **El recomendador no se entera de los géneros elegidos.** Devuelve el ranking `WR` de cada género, como ya estaba previsto (R6, R18). El `backend`:
 
-- guarda los géneros del usuario en MongoDB (una colección nueva, por ejemplo `preferences`: `{user_id, genres}`);
+- guarda los géneros del usuario en MongoDB (al implementar quedaron en el mismo documento de `users`, campo `genres`, y no en una colección aparte);
 - ordena las filas;
 - arma "Para vos" juntando las listas de los géneros elegidos, sacando las repetidas y ordenando por `WR`. Si cada lista trae las 20 mejores de su género con su `WR`, las 20 mejores de la unión están seguro entre ellas, así que el resultado es exacto.
 
 Así, el orden de la portada, que es presentación, queda en el `backend`, y el recomendador no depende de una colección ajena. Descartado: que el `backend` le pase los géneros al recomendador en cada petición, o que el recomendador los lea de MongoDB. Solo harían falta si los géneros entraran en el puntaje por contenido.
 
-**Para acordar con el grupo:** la pantalla (`frontend`), y guardar los géneros y armar la portada (`backend`). No afecta el contrato de datos de la limpieza.
+**Implementado (2026-11-30):** la pantalla es un modal sobre la portada, y el `backend` guarda los géneros y arma la portada. Las decisiones de implementación, las pruebas y los límites están en [portada-para-vos.md](portada-para-vos.md). No afecta el contrato de datos de la limpieza.
 
 ## 4. Usuario con votos: por contenido (R8)
 
@@ -652,7 +652,7 @@ Todo el cálculo pesado corre fuera del event loop (`run_in_executor`), para que
 
 **Rankings:** se leen los ya calculados, porque no dependen del usuario.
 
-### 9.4 · API para el `backend` (implementada; la forma sigue a acordar con el grupo)
+### 9.4 · API para el `backend` (implementada y en uso)
 
 El `backend` le pide al `recommender` solo identificadores (README, "Recomendaciones") y completa la ficha desde MongoDB. Todo es HTTP interno en el puerto 8000: el `recommender` está solo en `internal-net`, sin puerto publicado, así que el `frontend` no lo alcanza. Está en [services/recommender/app/api.py](../services/recommender/app/api.py).
 
@@ -670,7 +670,7 @@ El `backend` le pide al `recommender` solo identificadores (README, "Recomendaci
 - **`movie_id`** es el `_id` de la película como string hexadecimal. Una copia fusionada como duplicada da 404: el `backend` puede seguir su `mergedInto`.
 - **`because`** sirve para mostrar en la interfaz "porque te gustó…".
 - **Usuario sin votos:** `/users/{id}/recommendations` responde el ranking global (`source: "ranking"`). La fila "Para vos" del onboarding la arma el `backend` con `/rankings?genre=…` (3.5).
-- **El onboarding usa 22 géneros:** el `backend` saca de `/genres` los que no se ofrecen (Talk-Show, News, Short).
+- **El onboarding usa 22 géneros:** los 25 sin Talk-Show, News ni Short. Al implementar, el `backend` los tiene como lista fija y no los saca de `/genres`: así guardar los géneros no depende de que el `recommender` esté listo ([portada-para-vos.md](portada-para-vos.md), G9).
 
 ### 9.5 · Volumen, dependencias y evaluación
 
@@ -749,11 +749,11 @@ Quedan **1.884 reseñas activas con `rating: null`**: sin `LLM_API_KEY`, el `cle
 
 1. ~~Combinación con IMDb (R4)~~: decidida en 3.3.
 2. ~~Valores de `m` y `M` (R5)~~: decididos en 3.4. `k = 5` (R10).
-3. ~~Onboarding (R7) y filas por género (R6)~~: decididos en 3.5. Falta acordar con el grupo la parte del `frontend` y del `backend`.
+3. ~~Onboarding (R7) y filas por género (R6)~~: decididos en 3.5 e implementados ([portada-para-vos.md](portada-para-vos.md)).
 4. ~~Embeber en paralelo con la limpieza (R17)~~: decidido. Saber cuánto tarda la limpieza queda como sugerencia para el `cleaning-agent` (ANOMALIAS, pendiente 4).
 5. ~~Vecinos precalculados o producto por petición (R15)~~: vecinos precalculados, en 7.1. El `WR` se recalcula cada 60 s (R18, 7.2).
 6. ~~Calibración y pesos (R9), `β` y `λ` (R19)~~: decididos en 4.1, 4.3 y 6.3.
 7. Recalcular sobre la base limpia los números de la sección 2, `m` y `M` (3.4) y la prueba de conjuntos escondidos (6.3). No deberían moverse mucho; si se mueven, se revisan los valores. **Avance:** lo que calcula el servicio al indexar ya está medido sobre la base limpia, y coincide con el crudo (9.6): `C`, `Q₅` y la media y el desvío del `WR`. Faltan los scripts, que siguen leyendo los `.json.gz`.
 8. ~~Guardar los vectores en un volumen~~: decidido en 4.4, solo los embeddings.
-9. Acordar con el grupo la API de 9.4 (`backend`) y las pantallas del onboarding (`frontend`). La API ya está implementada como la describe 9.4.
+9. ~~Acordar con el grupo la API de 9.4 (`backend`) y las pantallas del onboarding (`frontend`)~~: el `backend` usa las cuatro rutas de 9.4 (`/similar` para la ficha, `/genres` y `/rankings` para las filas por género y "Para vos", `/users/{id}/recommendations` para "Para vos"), y el `frontend` tiene el onboarding ([portada-para-vos.md](portada-para-vos.md)).
 10. ~~**`rating: null` sin LLM**~~: resuelto (2026-11-23). El contrato de ANOMALIAS admite `null` mientras el LLM no esté habilitado (sección 7, "Sin LLM, `rating` admite `null`"). El `recommender` ya las descarta, así que no necesita cambios.

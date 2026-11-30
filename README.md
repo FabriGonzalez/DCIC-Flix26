@@ -14,7 +14,7 @@ docker compose up --build
 
 No requiere pasos manuales: la carga del dataset, la declaración de colas, la limpieza y el entrenamiento inicial se coordinan entre los contenedores.
 
-La aplicación queda en **http://localhost:8080** (el puerto se cambia con `FRONTEND_PORT` en `.env`). Por ahora muestra el catálogo con búsqueda por título (`/api/movies`), la ficha de cada película con sus reseñas (`/api/movies/{id}` y `/api/movies/{id}/reviews`) y, cuando las recomendaciones están listas, lo mejor de cada género arriba del catálogo (`/api/rankings`) y las películas similares de cada una (`/api/movies/{id}/similar`). Arriba a la derecha se elige el usuario (`/api/users`), y desde la ficha se vota con reseña (`POST /api/movies/{id}/reviews`). Arriba, un aviso mientras se limpian los datos o se preparan las recomendaciones (`/api/status`); en ese rato el catálogo se puede recorrer, pero todavía no se puede votar.
+La aplicación queda en **http://localhost:8080** (el puerto se cambia con `FRONTEND_PORT` en `.env`). Por ahora muestra el catálogo con búsqueda por título (`/api/movies`), la ficha de cada película con sus reseñas (`/api/movies/{id}` y `/api/movies/{id}/reviews`) y, cuando las recomendaciones están listas, lo mejor de cada género arriba del catálogo (`/api/rankings`) y las películas similares de cada una (`/api/movies/{id}/similar`). Arriba a la derecha se elige el usuario (`/api/users`), y desde la ficha se vota con reseña (`POST /api/movies/{id}/reviews`). Con un usuario elegido, la portada suma la fila "Para vos" (`/api/users/{id}/recommendations`) y pone sus géneros primero; a los usuarios nuevos, sin votos, les pregunta qué géneros les gustan (`/api/users/{id}/genres`). Arriba, un aviso mientras se limpian los datos o se preparan las recomendaciones (`/api/status`); en ese rato el catálogo se puede recorrer, pero todavía no se puede votar.
 
 - **`.env` es opcional.** Sin él se usan valores de desarrollo. Para cambiarlos, copiar [.env.example](.env.example) a `.env`. La API key del LLM también es opcional: sin ella, las funciones que usan el LLM quedan deshabilitadas.
 - **`topology-init` en `Exited (0)` es lo esperado:** declara las colas de RabbitMQ y termina.
@@ -161,7 +161,7 @@ Que el recomendador esté listo sale del campo `ready` de su `/health`, no del c
 
 Un 503 del `recommender` (perdió Mongo o RabbitMQ) cuenta como no listo, aunque conserve el índice en memoria. Como los dos chequean cada 10 s por separado, después de una caída breve el estado puede quedar en `indexing` entre 10 y 20 s más. Es a propósito: se prefiere informar que no está listo de más y no de menos.
 
-Si el `recommender` se cae después de `ready`, el estado vuelve a `indexing`, pero el `frontend` ya no consulta. El `backend` igual rechaza votos y recomendaciones; cuando una de esas acciones falla por el estado (409), el `frontend` vuelve a consultar `/status` hasta recuperar `ready`. El estado se consulta en un solo lugar (`StatusProvider`) y lo leen el aviso, el formulario de voto y las películas similares.
+Si el `recommender` se cae después de `ready`, el estado vuelve a `indexing`, pero el `frontend` ya no consulta. El `backend` igual rechaza votos y recomendaciones; cuando una de esas acciones falla por el estado (409), el `frontend` vuelve a consultar `/status` hasta recuperar `ready`. El estado se consulta en un solo lugar (`StatusProvider`) y lo leen el aviso, el formulario de voto, las películas similares y las filas de la portada.
 
 ### Catálogo
 
@@ -218,12 +218,21 @@ La colección `users` la carga el `backend` cada vez que arranca: `{_id, name, e
 - **Si Mongo no responde,** reintenta cada 5 s. El resto del `backend` no espera.
 - **Privacidad:** el email sirve para buscar, pero la API no lo devuelve. Los nombres se repiten (432 los comparten varios usuarios): lo que distingue a dos usuarios es el id.
 - **En el `frontend`:** se elige desde el encabezado, en cualquier pantalla, y queda guardado en el navegador (`localStorage`), no en la URL: un link compartido no lleva tu usuario. Lo usan el voto y las recomendaciones.
+- **Géneros (onboarding):** a un usuario sin votos al que nunca se le preguntó, la portada le pide de 1 a 3 géneros en un modal, que se puede saltear, también mientras el sistema no está listo. Se guardan en el mismo documento de `users`, campo `genres` (sin el campo: nunca se le preguntó; `[]`: salteó), y la carga de usuarios no los pisa. Ordenan las filas de la portada y, mientras no vote, arman su fila "Para vos"; no entran en el puntaje por contenido. Se cambian desde el selector de usuario ("Cambiar mis géneros"). Detalle en [docs/portada-para-vos.md](docs/portada-para-vos.md).
 
 `GET /users` (en el `frontend`, `/api/users`):
 
 - Parámetro: `q` (texto contenido en el nombre, el email o el id, hasta 100 caracteres; opcional). Más largo: 422.
 - `200 {"items": [{"id", "name", "preloaded"}], "total"}`. Hasta 20, con los nuevos (`preloaded`) primero y después por nombre; `total` cuenta todos los que coinciden.
 - `503 {"detail": "..."}` si los usuarios todavía se están cargando o Mongo no responde.
+
+`GET /genres`: `200 {"items": [...]}`, los 22 géneros que se ofrecen, de más a menos películas (sin Short, News ni Talk-Show; [docs/recomendador.md](docs/recomendador.md), 3.5).
+
+`GET /users/{id}/genres`: `200 {"genres": [...] | null, "hasVotes"}`. El `frontend` abre el onboarding con `genres: null` y `hasVotes: false`.
+
+`PUT /users/{id}/genres` con `{"genres": [...]}`: de 1 a 3 géneros de los que se ofrecen, sin repetir, o `[]` para saltear. Reemplaza la elección y responde `200 {"genres"}`; `422` si no es válida.
+
+Los tres funcionan aunque el sistema no esté listo. Los de usuario responden `404` si el usuario no existe y `503` si los usuarios se están cargando o Mongo no responde.
 
 ## Flujos
 
@@ -307,9 +316,18 @@ El `recommender` expone `GET /users/{user_id}/recommendations`, `GET /movies/{mo
 El `backend` expone:
 
 - `GET /movies/{id}/similar`: las 12 similares de una película, con la misma tarjeta que el catálogo.
-- `GET /rankings`: las filas por género que se ven arriba del catálogo (sin búsqueda, en la página 1): `{rows: [{genre, items}]}`, 12 películas por fila, de los géneros más grandes a los más chicos. Quedan afuera Short, News y Talk-Show, como en el onboarding ([docs/recomendador.md](docs/recomendador.md), 3.5). Pide los rankings al `recommender` en paralelo y arma todas las tarjetas con una sola consulta a MongoDB.
+- `GET /rankings`: las filas por género que se ven arriba del catálogo (sin búsqueda, en la página 1): `{rows: [{genre, items}]}`, 12 películas por fila, de los géneros más grandes a los más chicos. Quedan afuera Short, News y Talk-Show, como en el onboarding ([docs/recomendador.md](docs/recomendador.md), 3.5). Pide los rankings al `recommender` en paralelo y arma todas las tarjetas con una sola consulta a MongoDB. Con `?user_id=`, los géneros que eligió el usuario van primero, en el orden en que los eligió.
+- `GET /users/{id}/recommendations`: la fila "Para vos", arriba de las filas por género: `{source, items}`, con la tarjeta del catálogo más `because` (`{id, title}` de la película votada que más aportó, o `null`).
 
-Igual que los votos, los dos responden `409` si el estado no es `ready` y `503` si el `recommender` no responde; en los dos casos el `frontend` vuelve a consultar `/status`.
+  | `source` | Cuándo | Fila |
+  | :-- | :-- | :-- |
+  | `content` | Sus votos dicen algo de su gusto | La del `recommender` por contenido |
+  | `genres` | Si no, y eligió géneros | Lo mejor (`WR`) dentro de sus géneros, sin lo que ya votó |
+  | `none` | Sin votos ni géneros | Vacía: las filas por género ya muestran lo mismo |
+
+  El `recommender` no se entera de los géneros: el `backend` une los rankings de cada uno ([docs/portada-para-vos.md](docs/portada-para-vos.md)).
+
+Igual que los votos, responden `409` si el estado no es `ready` y `503` si el `recommender` no responde; en los dos casos el `frontend` vuelve a consultar `/status`. Los que reciben un usuario responden `404` si no existe y `503` mientras se cargan los usuarios.
 
 ## Limpieza de datos
 

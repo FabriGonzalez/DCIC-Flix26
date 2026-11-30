@@ -2,12 +2,14 @@ import { Link, Route, Routes } from "react-router";
 
 import { AuditPage } from "./AuditPage";
 import { Catalog } from "./Catalog";
+import { GenresDialogHost } from "./GenresDialog";
 import { MovieDetailPage } from "./MovieDetail";
 import { NotFound } from "./NotFound";
 import { PendingVotesProvider } from "./pending";
 import { SearchBox } from "./SearchBox";
 import { StatusProvider, useSystemStatus, type SystemState } from "./status";
 import { UserProvider } from "./user";
+import { UserGenresProvider } from "./userGenresContext";
 import { UserPicker } from "./UserPicker";
 
 export function App() {
@@ -15,9 +17,11 @@ export function App() {
     // Arriba de todo: el estado y el usuario los leen el aviso, el encabezado y cada pantalla.
     <StatusProvider>
       <UserProvider>
-        <PendingVotesProvider>
-          <Layout />
-        </PendingVotesProvider>
+        <UserGenresProvider>
+          <PendingVotesProvider>
+            <Layout />
+          </PendingVotesProvider>
+        </UserGenresProvider>
       </UserProvider>
     </StatusProvider>
   );
@@ -48,6 +52,8 @@ function Layout() {
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
+      {/* Fuera de Routes: el onboarding se abre sobre la portada; la edición, en cualquier pantalla. */}
+      <GenresDialogHost />
     </>
   );
 }
