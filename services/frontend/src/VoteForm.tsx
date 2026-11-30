@@ -44,8 +44,8 @@ export function VoteForm({
     body = <VoteFields key={`${user.id}/${movieId}`} movieId={movieId} user={user} previous={previous} />;
   }
   return (
-    <section className="vote-section">
-      <h3>Tu voto</h3>
+    <section className="detail-section">
+      <h2 className="row-title">Tu voto</h2>
       {body}
     </section>
   );

@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
-import { Card } from "./Catalog";
+import { genreLabel } from "./genres";
+import { ChevronIcon } from "./icons";
+import { MovieRow } from "./MovieRow";
 import { NotFound } from "./NotFound";
 import {
   fetchMovie,
@@ -83,7 +85,8 @@ function BackLink() {
         }
       }}
     >
-      ← Volver al catálogo
+      <ChevronIcon direction="left" />
+      Volver
     </Link>
   );
 }
@@ -96,7 +99,10 @@ function formatRuntime(minutes: number): string {
 
 function Detail({ movie }: { movie: MovieDetail }) {
   const title = movie.title ?? "Sin título";
-  const facts = [movie.year, movie.runtime !== null && formatRuntime(movie.runtime), movie.rated].filter(Boolean).join(" · ");
+  // En las series la duración a veces es un episodio y a veces el total: no se muestra.
+  const isSeries = movie.type === "series";
+  const runtime = !isSeries && movie.runtime !== null && formatRuntime(movie.runtime);
+  const facts = [isSeries && "Serie", movie.year, runtime, movie.rated].filter(Boolean).join(" · ");
   const people: [string, string[]][] = [
     ["Dirección", movie.directors],
     ["Elenco", movie.cast],
@@ -105,45 +111,63 @@ function Detail({ movie }: { movie: MovieDetail }) {
   ];
   return (
     <article className="detail">
-      <BackLink />
-      <div className="detail-main">
-        <div className="detail-poster">
-          <Poster url={movie.poster} title={title} />
-        </div>
-        <div>
-          <h2>{title}</h2>
-          {facts && <p className="muted">{facts}</p>}
-          {movie.genres.length > 0 && <p className="muted">{movie.genres.join(", ")}</p>}
-          {movie.imdbRating !== null && (
-            <p>
-              <strong>★ {ratingFormat.format(movie.imdbRating)}</strong>
-              <span className="muted">
-                {" "}en IMDb{movie.imdbVotes !== null && ` · ${countFormat.format(movie.imdbVotes)} votos`}
-              </span>
-            </p>
-          )}
-          <p className="plot">{movie.plot ?? <span className="muted">Sin sinopsis.</span>}</p>
-          <dl className="facts">
-            {people
-              .filter(([, names]) => names.length > 0)
-              .map(([label, names]) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>{names.join(", ")}</dd>
-                </div>
-              ))}
-            {movie.awards && (
-              <div>
-                <dt>Premios</dt>
-                <dd>{movie.awards}</dd>
-              </div>
+      <div className="detail-hero">
+        {/* El póster, ampliado y difuminado, de fondo: le da a cada ficha el color de su película.
+            Va en una variable de CSS porque la imagen la pinta un ::before (ver styles.css). */}
+        {movie.poster && (
+          <div
+            className="detail-backdrop"
+            style={{ "--backdrop": `url("${movie.poster}")` } as CSSProperties}
+            aria-hidden="true"
+          />
+        )}
+        <BackLink />
+        <div className="detail-main">
+          <div className="detail-poster">
+            <Poster url={movie.poster} title={title} />
+          </div>
+          <div>
+            <h1 className="detail-title">{title}</h1>
+            {facts && <p className="muted">{facts}</p>}
+            {movie.genres.length > 0 && (
+              <ul className="chips">
+                {movie.genres.map((genre) => (
+                  <li key={genre}>{genreLabel(genre)}</li>
+                ))}
+              </ul>
             )}
-          </dl>
+            {movie.imdbRating !== null && (
+              <p>
+                <strong>★ {ratingFormat.format(movie.imdbRating)}</strong>
+                <span className="muted">
+                  {" "}en IMDb{movie.imdbVotes !== null && ` · ${countFormat.format(movie.imdbVotes)} votos`}
+                </span>
+              </p>
+            )}
+            <p className="plot">{movie.plot ?? <span className="muted">Sin sinopsis.</span>}</p>
+            <dl className="facts">
+              {people
+                .filter(([, names]) => names.length > 0)
+                .map(([label, names]) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{names.join(", ")}</dd>
+                  </div>
+                ))}
+              {movie.awards && (
+                <div>
+                  <dt>Premios</dt>
+                  <dd>{movie.awards}</dd>
+                </div>
+              )}
+            </dl>
+          </div>
         </div>
       </div>
-      {/* Con el id de la respuesta: si era una copia fusionada, reseñas, votos y similares son los de la ganadora. */}
-      <VoteAndReviews movieId={movie.id} />
+      {/* Con el id de la respuesta: si era una copia fusionada, reseñas, votos y similares son los de la ganadora.
+          key: al pasar a otra película (desde similares) arranca de cero, con las reseñas plegadas. */}
       <Similar movieId={movie.id} />
+      <VoteAndReviews key={movie.id} movieId={movie.id} />
     </article>
   );
 }
@@ -188,6 +212,9 @@ function VoteAndReviews({ movieId }: { movieId: string }) {
   );
 }
 
+// Las reseñas que se ven de entrada; el resto, con "Ver todas". 16 tarjetas seguidas tapaban la ficha.
+const FIRST_REVIEWS = 6;
+
 function Reviews({
   result,
   shown,
@@ -197,6 +224,7 @@ function Reviews({
   shown: ReviewsWithOwnVote | null;
   onRetry: () => void;
 }) {
+  const [showAll, setShowAll] = useState(false);
   let body;
   if (result.kind === "loading") {
     body = <p className="muted">Cargando reseñas…</p>;
@@ -218,18 +246,23 @@ function Reviews({
           {items.length < total && ` · se muestran las ${items.length} más recientes`}
         </p>
         <ul className="reviews">
-          {items.map((review) => (
+          {(showAll ? items : items.slice(0, FIRST_REVIEWS)).map((review) => (
             <li key={review.id}>
               <ReviewItem review={review} />
             </li>
           ))}
         </ul>
+        {items.length > FIRST_REVIEWS && (
+          <button className="more" onClick={() => setShowAll((all) => !all)}>
+            {showAll ? "Ver menos reseñas" : `Ver las ${items.length} reseñas`}
+          </button>
+        )}
       </>
     );
   }
   return (
-    <section className="reviews-section">
-      <h3>Reseñas</h3>
+    <section className="detail-section">
+      <h2 className="row-title">Reseñas</h2>
       {body}
     </section>
   );
@@ -256,36 +289,32 @@ function Similar({ movieId }: { movieId: string }) {
     return () => controller.abort();
   }, [movieId, attempt, ready, recheck]);
 
-  let body;
-  if (!ready) {
-    body = <p className="muted">Disponibles cuando terminen de prepararse las recomendaciones.</p>;
-  } else if (result.kind === "loading") {
-    body = <p className="muted">Cargando películas similares…</p>;
-  } else if (result.kind === "failed") {
-    body = (
-      <p className="muted">
-        No pudimos cargar las películas similares ({result.reason}) ·{" "}
-        <button className="link" onClick={() => setAttempt((n) => n + 1)}>Reintentar</button>
-      </p>
-    );
-  } else if (result.data.items.length === 0) {
-    body = <p className="muted">No encontramos películas similares.</p>;
-  } else {
-    body = (
-      <ul className="grid">
-        {result.data.items.map((movie) => (
-          <li key={movie.id}>
-            <Card movie={movie} />
-          </li>
-        ))}
-      </ul>
+  const title = "Películas similares";
+  if (!ready || result.kind !== "loaded") {
+    let message;
+    if (!ready) message = "Disponibles cuando terminen de prepararse las recomendaciones.";
+    else if (result.kind === "failed")
+      message = (
+        <>
+          No pudimos cargar las películas similares ({result.reason}) ·{" "}
+          <button className="link" onClick={() => setAttempt((n) => n + 1)}>Reintentar</button>
+        </>
+      );
+    else message = "Cargando películas similares…";
+    return (
+      <section className="detail-section">
+        <h2 className="row-title">{title}</h2>
+        <p className="muted">{message}</p>
+      </section>
     );
   }
+  if (result.data.items.length === 0) {
+    return null; // nada que mostrar: una sección vacía solo ocupa lugar
+  }
   return (
-    <section className="similar-section">
-      <h3>Películas similares</h3>
-      {body}
-    </section>
+    <div className="detail-section">
+      <MovieRow title={title} movies={result.data.items} />
+    </div>
   );
 }
 

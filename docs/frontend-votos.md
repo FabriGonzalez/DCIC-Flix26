@@ -9,13 +9,13 @@ App
  └─ StatusProvider         status.tsx    consulta /status en un solo lugar; recheck()
      └─ UserProvider       user.tsx      usuario elegido, en localStorage; abre el selector
          └─ PendingVotesProvider  pending.tsx   votos aceptados y todavía no leídos
-             ├─ encabezado        UserPicker.tsx  botón y <dialog> con búsqueda en /users
+             ├─ barra superior    UserPicker.tsx  botón (a la derecha) y <dialog> con búsqueda en /users
              ├─ aviso de estado   App.tsx
              └─ ficha             MovieDetail.tsx
-                  ├─ VoteAndReviews   lee las reseñas una vez para las dos partes
-                  │    ├─ VoteForm    VoteForm.tsx, votes.ts
-                  │    └─ Reviews     withOwnVote() en movie.ts: "(vos)" y "Enviada"
-                  └─ Similar       películas similares (PR #9); usa el mismo estado
+                  ├─ Similar       películas similares (PR #9); usa el mismo estado
+                  └─ VoteAndReviews   lee las reseñas una vez para las dos partes
+                       ├─ VoteForm    VoteForm.tsx, votes.ts
+                       └─ Reviews     withOwnVote() en movie.ts: "(vos)" y "Enviada"
 ```
 
 El usuario y el estado son de toda la app, no del formulario: de ellos dependen también las recomendaciones.

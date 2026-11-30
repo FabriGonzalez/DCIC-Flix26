@@ -4,6 +4,7 @@ import { Catalog } from "./Catalog";
 import { MovieDetailPage } from "./MovieDetail";
 import { NotFound } from "./NotFound";
 import { PendingVotesProvider } from "./pending";
+import { SearchBox } from "./SearchBox";
 import { StatusProvider, useSystemStatus, type SystemState } from "./status";
 import { UserProvider } from "./user";
 import { UserPicker } from "./UserPicker";
@@ -14,26 +15,37 @@ export function App() {
     <StatusProvider>
       <UserProvider>
         <PendingVotesProvider>
-          <main className="page">
-            <header className="top">
-              <h1>
-                <Link className="home" to="/">
-                  DCIC-Flix
-                </Link>
-              </h1>
-              <UserPicker />
-            </header>
-            {/* Fuera de Routes: el aviso se ve en todas las pantallas y no se reinicia al navegar. */}
-            <StatusBanner />
-            <Routes>
-              <Route path="/" element={<Catalog />} />
-              <Route path="/movies/:id" element={<MovieDetailPage />} />
-              <Route path="*" element={<NotFound />} />
-            </Routes>
-          </main>
+          <Layout />
         </PendingVotesProvider>
       </UserProvider>
     </StatusProvider>
+  );
+}
+
+function Layout() {
+  return (
+    <>
+      <header className="topbar">
+        <div className="topbar-inner">
+          <Link className="brand" to="/" aria-label="DCIC-Flix, ir al inicio">
+            DCIC<span>Flix</span>
+          </Link>
+          <SearchBox />
+          <div className="topbar-user">
+            <UserPicker />
+          </div>
+        </div>
+      </header>
+      <main className="page">
+        {/* Fuera de Routes: el aviso se ve en todas las pantallas y no se reinicia al navegar. */}
+        <StatusBanner />
+        <Routes>
+          <Route path="/" element={<Catalog />} />
+          <Route path="/movies/:id" element={<MovieDetailPage />} />
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </main>
+    </>
   );
 }
 
