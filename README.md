@@ -322,6 +322,21 @@ El `cleaning-agent` limpia el dataset una sola vez, en el primer arranque. El de
 - **Caídas:** si se cae a mitad, repite todo desde el crudo, porque correr la limpieza dos veces da lo mismo que una. `data.cleaned` sale al menos una vez.
 - **Sin LLM:** las reseñas cuyo rating no se recupera del texto quedan con `rating: null` (1.884). El contrato lo admite mientras el LLM esté en pausa.
 
+### Auditoría (`/audit`)
+
+La consigna pide una ruta **oculta**: `http://localhost:8080/audit` no tiene enlace en la barra, se entra escribiendo la URL. Muestra:
+
+- **Tablero:** películas y reseñas revisadas, con cambios y descartadas (por motivo); las anomalías que nombra la consigna (deduplicadas, años, géneros, ratings de IMDb, comentarios basura, huérfanas, notas del LLM, votos duplicados); y una tabla con todas las reglas, con cuántos cambios y en cuántos documentos. Cada regla está explicada en castellano; los códigos son los de [ANOMALIAS](analysis/ANOMALIAS.md).
+- **Registros:** filtrables por colección y regla, de a 20. Cada uno se despliega y muestra campo, regla, valor de antes y de después y, en las notas del LLM (B15), su justificación. En las reseñas se ve el comentario, aunque esté oculto (B7), para poder revisar de qué texto se infirió la nota. El valor de antes es el crudo del dataset (una fecha epoch se ve como número): se audita lo que había.
+
+`GET /audit/summary` y `GET /audit/records?collection=&rule=&page=` (en el `frontend`, `/api/audit/...`):
+
+- `200` con el resumen o la página de registros. Las reseñas creadas por votos después de la limpieza no cuentan como revisadas.
+- `409 {"detail": "..."}` mientras la limpieza no terminó: los números a medias confunden. Ya responde durante la indexación.
+- `422` si `collection` no es `movies` ni `reviews`. `503` si Mongo no responde.
+
+La duración que muestra es la de la última corrida: si la limpieza se repitió tras una caída, reusando la caché del LLM, es la de esa repetición.
+
 ## Pendiente
 
 Decisiones abiertas:
@@ -332,6 +347,5 @@ Decisiones abiertas:
 Secciones a completar con la implementación:
 
 - Uso del LLM en `cleaning-agent` (en pausa hasta definir el proveedor).
-- Ruta `/audit`: métricas macro y detalle de registros.
 - Estrategia del motor de recomendaciones y justificación del modelo: está completa en [docs/recomendador.md](docs/recomendador.md), con la implementación en la sección 9.6. Falta resumirla acá.
 - Integraciones con LLM en la interfaz (traducción, chat).

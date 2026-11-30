@@ -798,3 +798,240 @@ a.movie:focus-visible {
   margin: 0 0 0.75rem;
   font-size: 0.9rem;
 }
+
+/* --- Auditoría (/audit) ----------------------------------------------------------------- */
+
+.audit-title {
+  margin: 0.5rem 0 0.25rem;
+  font-size: 1.8rem;
+}
+
+.audit-totals {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1rem;
+}
+
+.audit-totals > li {
+  padding: 1rem 1.2rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+
+.audit-totals dl {
+  display: flex;
+  gap: 2rem;
+  margin: 0;
+}
+
+.audit-totals dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.audit-totals dd {
+  margin: 0.15rem 0 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.audit-totals p {
+  margin: 0.75rem 0 0;
+  font-size: 0.85rem;
+}
+
+.audit-highlights {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  gap: 0.75rem;
+}
+
+/* Cada tarjeta es un botón: filtra los registros de esa regla. */
+.audit-highlights button {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  gap: 0.2rem;
+  text-align: left;
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+
+.audit-highlights button:hover {
+  border-color: var(--accent);
+}
+
+.audit-highlights strong {
+  font-size: 1.6rem;
+  color: var(--accent);
+}
+
+.audit-highlights span {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* Las tablas anchas se desplazan de costado en pantallas chicas. */
+.audit-table-wrap {
+  overflow-x: auto;
+}
+
+.audit-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.audit-table th,
+.audit-table td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.audit-table th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.audit-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.audit-table code {
+  font-size: 0.85rem;
+  word-break: break-word;
+}
+
+.audit-table code.before {
+  color: var(--error);
+}
+
+.audit-table code.after {
+  color: #7fd88a;
+}
+
+/* La justificación del LLM va debajo de su cambio, como parte de la misma fila. */
+.audit-table tr.with-note td {
+  border-bottom: none;
+}
+
+.audit-note td {
+  padding-top: 0;
+  color: var(--text);
+}
+
+.audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.audit-filters label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.audit-filters select {
+  font: inherit;
+  color: var(--text);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  max-width: 22rem;
+}
+
+.audit-records {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.audit-record {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+
+.audit-record[open] {
+  border-color: var(--muted);
+}
+
+.audit-record summary {
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+  padding: 0.75rem 1rem;
+}
+
+.audit-record-title {
+  font-weight: 600;
+}
+
+.audit-record-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.chip {
+  padding: 0.05rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.audit-record-body {
+  padding: 0 1rem 1rem;
+}
+
+.audit-record-ids {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+}
+
+.audit-comment {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.8rem;
+  border-left: 0.25rem solid var(--border);
+  color: #d5d9e1;
+  line-height: 1.5;
+}
+
+.audit-fields {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.75rem;
+}
+
+/* El nombre de la regla en una línea y alineado: los botones centran el texto por defecto. */
+.audit-table td:first-child {
+  min-width: 15rem;
+}
+
+.audit-table button.link {
+  text-align: left;
+}

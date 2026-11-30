@@ -1,5 +1,6 @@
 import { Link, Route, Routes } from "react-router";
 
+import { AuditPage } from "./AuditPage";
 import { Catalog } from "./Catalog";
 import { MovieDetailPage } from "./MovieDetail";
 import { NotFound } from "./NotFound";
@@ -42,6 +43,8 @@ function Layout() {
         <Routes>
           <Route path="/" element={<Catalog />} />
           <Route path="/movies/:id" element={<MovieDetailPage />} />
+          {/* Oculta (consigna): sin enlace en la barra, se entra por URL. */}
+          <Route path="/audit" element={<AuditPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>

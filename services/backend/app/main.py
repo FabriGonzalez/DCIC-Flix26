@@ -1,4 +1,4 @@
-"""backend: /health (D12), /status (status.py), /movies (catalog.py), la ficha (movie.py,
+"""backend: /health (D12), /status (status.py), /audit (audit.py), /movies (catalog.py), la ficha (movie.py,
 reviews.py), las similares (similar.py), las filas por género (rankings.py), los votos (votes.py, publisher.py) y /users (users.py).
 
 Críticas: Mongo, Rabbit y la topología. Informativa: el recommender. Si no está
@@ -11,7 +11,7 @@ Ante un error irrecuperable (D14), detiene uvicorn y el proceso termina con cód
 import logging
 import sys
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 import uvicorn
@@ -23,7 +23,7 @@ from dcicflix_common import logging as logs
 from dcicflix_common.aio.service import DataService
 from dcicflix_common.config import ConfigError
 
-from app import catalog, movie, publisher, rankings, recommender as recommender_api, reviews, similar, status, users, votes
+from app import audit, catalog, movie, publisher, rankings, recommender as recommender_api, reviews, similar, status, users, votes
 
 SERVICE = "backend"
 PORT = 8000
@@ -63,6 +63,37 @@ def create_app(on_fatal) -> FastAPI:
             response.status_code = 503
             return {"detail": "no se pudo leer la marca de limpieza"}
         return {"state": status.combine(mark, recommender.ready)}
+
+    # La auditoría de la limpieza (ruta oculta /audit del frontend). 409 mientras la limpieza
+    # no terminó: los números a medias confunden. Ya está disponible durante la indexación.
+    CLEANING_IN_PROGRESS = {"detail": "la auditoría está disponible cuando termina la limpieza"}
+
+    @app.get("/audit/summary")
+    async def audit_summary(response: Response) -> dict:
+        try:
+            return await audit.summary(data.mongo)
+        except audit.NotCleaned:
+            response.status_code = 409
+            return CLEANING_IN_PROGRESS
+        except PyMongoError:
+            response.status_code = 503
+            return {"detail": "no se pudo leer la auditoría"}
+
+    @app.get("/audit/records")
+    async def audit_records(
+        response: Response,
+        collection: Literal["movies", "reviews"] | None = None,
+        rule: str | None = Query(None, max_length=10),
+        page: int = Query(1, ge=1, le=10_000),
+    ) -> dict:
+        try:
+            return await audit.records(data.mongo, collection, rule, page)
+        except audit.NotCleaned:
+            response.status_code = 409
+            return CLEANING_IN_PROGRESS
+        except PyMongoError:
+            response.status_code = 503
+            return {"detail": "no se pudo leer la auditoría"}
 
     @app.get("/movies")
     async def list_movies(
