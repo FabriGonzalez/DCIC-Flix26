@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { useUser } from "./user";
+import { useUserGenres } from "./userGenresContext";
 import { fetchUsers, type User, type UsersResult } from "./users";
 
 // Igual que el catálogo: espera desde la última tecla, para no pedir por cada letra.
@@ -11,6 +12,11 @@ const countFormat = new Intl.NumberFormat("es-AR");
 /** Botón del encabezado: muestra el usuario elegido y abre la lista para cambiarlo (también desde otras pantallas, con openPicker). */
 export function UserPicker() {
   const { user, choose, pickerOpen, openPicker, closePicker } = useUser();
+  const { openEditor } = useUserGenres();
+  const editGenres = () => {
+    closePicker(); // un modal por vez
+    openEditor();
+  };
   return (
     <>
       <button className="user-button" aria-haspopup="dialog" onClick={openPicker}>
@@ -23,7 +29,7 @@ export function UserPicker() {
         )}
       </button>
       {/* Montado solo mientras está abierto: cada vez arranca con la búsqueda vacía. */}
-      {pickerOpen && <UserDialog current={user} onChoose={choose} onClose={closePicker} />}
+      {pickerOpen && <UserDialog current={user} onChoose={choose} onClose={closePicker} onEditGenres={editGenres} />}
     </>
   );
 }
@@ -32,10 +38,12 @@ function UserDialog({
   current,
   onChoose,
   onClose,
+  onEditGenres,
 }: {
   current: User | null;
   onChoose: (user: User | null) => void;
   onClose: () => void;
+  onEditGenres: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -111,7 +119,10 @@ function UserDialog({
           }}
         />
         {current && (
-          <p>
+          <p className="user-dialog-links">
+            <button className="link" onClick={onEditGenres}>
+              Cambiar mis géneros
+            </button>
             <button className="link" onClick={() => onChoose(null)}>
               Dejar de usar a {current.name}
             </button>

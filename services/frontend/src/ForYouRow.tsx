@@ -5,6 +5,7 @@ import type { MovieCard } from "./movies";
 import { MovieRow } from "./MovieRow";
 import { isReady, useSystemStatus } from "./status";
 import { useUser } from "./user";
+import { useUserGenres } from "./userGenresContext";
 
 /**
  * La fila "Para vos", arriba de las filas por género (docs/recomendador.md 3.5). Solo con un
@@ -16,6 +17,7 @@ export function ForYouRow() {
   const { result: status, recheck } = useSystemStatus();
   const ready = isReady(status);
   const userId = user?.id ?? null;
+  const genresVersion = useUserGenres().version; // al guardar géneros, la fila cambia
   const [attempt, setAttempt] = useState(0);
   // Cada resultado con el usuario que lo pidió. Al cambiar de usuario, el primer render pasa
   // antes que el efecto: sin esto mostraría la fila del anterior con el nombre del nuevo.
@@ -32,7 +34,7 @@ export function ForYouRow() {
       if (next.kind === "failed" && (next.status === 409 || next.status === 503)) recheck();
     });
     return () => controller.abort();
-  }, [ready, userId, attempt, recheck]);
+  }, [ready, userId, genresVersion, attempt, recheck]);
 
   if (!ready || user === null || result.kind === "loading") {
     return null; // sin "Cargando…", como las filas por género

@@ -5,6 +5,7 @@ import { MovieRow } from "./MovieRow";
 import { fetchRankings, type RankingsResult } from "./rankings";
 import { isReady, useSystemStatus } from "./status";
 import { useUser } from "./user";
+import { useUserGenres } from "./userGenresContext";
 
 /**
  * Lo mejor de cada género, arriba del catálogo. Solo en "ready": mientras se limpia o se
@@ -19,6 +20,8 @@ export function GenreRows() {
   const ready = isReady(status);
   // Con usuario, sus géneros del onboarding van primero: al cambiar de usuario se vuelven a pedir.
   const userId = useUser().user?.id ?? null;
+  const genresVersion = useUserGenres().version; // y al guardar sus géneros
+
   const [attempt, setAttempt] = useState(0);
   const [showAll, setShowAll] = useState(false);
   const [result, setResult] = useState<RankingsResult>({ kind: "loading" });
@@ -35,7 +38,7 @@ export function GenreRows() {
       if (next.kind === "failed" && (next.status === 409 || next.status === 503)) recheck();
     });
     return () => controller.abort();
-  }, [ready, userId, attempt, recheck]);
+  }, [ready, userId, genresVersion, attempt, recheck]);
 
   if (!ready || result.kind === "loading") {
     return null; // sin "Cargando…": el catálogo de abajo ya se está mostrando
