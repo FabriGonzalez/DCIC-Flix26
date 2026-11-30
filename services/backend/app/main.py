@@ -205,12 +205,20 @@ def create_app(on_fatal) -> FastAPI:
         return {"items": found}
 
     @app.get("/rankings")
-    async def genre_rows(response: Response) -> dict:
+    async def genre_rows(response: Response, user_id: str | None = None) -> dict:
+        # Con user_id, sus géneros van primero. Sin él, el orden por defecto.
+        if user_id is not None and not user_loader.loaded:
+            response.status_code = 503
+            return USERS_LOADING
         try:
             if not await recommendations_ready():
                 response.status_code = 409
                 return NOT_READY
-            return {"rows": await rankings.list_rows(http, recommender_url, data.mongo)}
+            first = [] if user_id is None else await user_genres.saved(data.mongo, user_id) or []
+            return {"rows": await rankings.list_rows(http, recommender_url, data.mongo, first)}
+        except user_genres.UnknownUser:
+            response.status_code = 404
+            return UNKNOWN_USER
         except recommender_api.RecommenderUnavailable as exc:
             log.warning("filas por género sin recommender: %s", exc)
             response.status_code = 503

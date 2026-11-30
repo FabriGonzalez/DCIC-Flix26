@@ -48,6 +48,33 @@ def test_rows_keep_the_genre_order_and_skip_excluded_genres():
     assert all(url.params["limit"] == str(rankings.PER_ROW) for url in seen if url.path == "/rankings")
 
 
+@pytest.mark.parametrize(
+    "first, expected",
+    [
+        ([], ["Drama", "Comedy", "Crime", "Western"]),
+        (["Western", "Crime"], ["Western", "Crime", "Drama", "Comedy"]),  # en el orden elegido
+        (["Comedy"], ["Comedy", "Drama", "Crime", "Western"]),
+        (["Short", "Telenovela", "Crime"], ["Crime", "Drama", "Comedy", "Western"]),  # sin fila: se ignoran
+        (["Crime", "Crime"], ["Crime", "Drama", "Comedy", "Western"]),
+    ],
+)
+def test_chosen_genres_go_first(first, expected):
+    assert rankings.put_first(["Drama", "Comedy", "Crime", "Western"], first) == expected
+
+
+def test_rows_follow_the_chosen_genres():
+    handler = fake_recommender(
+        ["Drama", "Comedy", "Short", "Western"],
+        {"Drama": ["d1"], "Comedy": ["c1"], "Western": ["w1"]},
+    )
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            return await rankings.genre_ids(http, URL, ["Western", "Short"])
+
+    assert asyncio.run(go()) == [("Western", ["w1"]), ("Drama", ["d1"]), ("Comedy", ["c1"])]
+
+
 @pytest.mark.parametrize("failing", ["/genres", "/rankings"])
 def test_any_recommender_error_is_unavailable(failing):
     good = fake_recommender(["Drama"], {"Drama": ["d1"]})
