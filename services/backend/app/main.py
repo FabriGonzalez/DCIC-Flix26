@@ -1,5 +1,5 @@
 """backend: /health (D12), /status (status.py), /movies (catalog.py), la ficha (movie.py,
-reviews.py), las similares (similar.py), las filas por género (rankings.py), "Para vos" (for_you.py), los votos (votes.py, publisher.py) y /users (users.py).
+reviews.py), las similares (similar.py), las filas por género (rankings.py), "Para vos" (for_you.py), los géneros del usuario (user_genres.py), los votos (votes.py, publisher.py) y /users (users.py).
 
 Críticas: Mongo, Rabbit y la topología. Informativa: el recommender. Si no está
 listo, el backend sigue sano y el catálogo, navegable.
@@ -23,7 +23,7 @@ from dcicflix_common import logging as logs
 from dcicflix_common.aio.service import DataService
 from dcicflix_common.config import ConfigError
 
-from app import catalog, for_you, movie, publisher, rankings, recommender as recommender_api, reviews, similar, status, users, votes
+from app import catalog, for_you, movie, publisher, rankings, recommender as recommender_api, reviews, similar, status, user_genres, users, votes
 
 SERVICE = "backend"
 PORT = 8000
@@ -133,6 +133,48 @@ def create_app(on_fatal) -> FastAPI:
             response.status_code = 503
             return {"detail": "no se pudieron leer los usuarios"}
 
+    # Los géneros del onboarding (user_genres.py). No dependen del recommender: se guardan y
+    # se leen aunque el sistema esté limpiando o indexando.
+    USERS_LOADING = {"detail": "los usuarios se están cargando"}
+    UNKNOWN_USER = {"detail": "no existe el usuario"}
+
+    @app.get("/genres")
+    async def offered_genres() -> dict:
+        return {"items": list(user_genres.OFFERED)}
+
+    @app.get("/users/{user_id}/genres")
+    async def get_user_genres(user_id: str, response: Response) -> dict:
+        if not user_loader.loaded:
+            response.status_code = 503
+            return USERS_LOADING
+        try:
+            return await user_genres.read(data.mongo, user_id)
+        except user_genres.UnknownUser:
+            response.status_code = 404
+            return UNKNOWN_USER
+        except PyMongoError:
+            response.status_code = 503
+            return {"detail": "no se pudieron leer los géneros"}
+
+    @app.put("/users/{user_id}/genres")
+    async def put_user_genres(user_id: str, response: Response, body: Any = Body(None)) -> dict:
+        try:
+            genres = user_genres.validate(body)
+        except user_genres.Invalid as exc:
+            response.status_code = 422
+            return {"detail": str(exc)}
+        if not user_loader.loaded:
+            response.status_code = 503
+            return USERS_LOADING
+        try:
+            return await user_genres.save(data.mongo, user_id, genres)
+        except user_genres.UnknownUser:
+            response.status_code = 404
+            return UNKNOWN_USER
+        except PyMongoError:
+            response.status_code = 503
+            return {"detail": "no se pudieron guardar los géneros"}
+
     async def recommendations_ready() -> bool:
         """Recomendaciones solo en "ready". Lanza PyMongoError si no se puede leer la marca."""
         return status.combine(await status.read_mark(data.mongo), recommender.ready) == status.READY
@@ -182,7 +224,7 @@ def create_app(on_fatal) -> FastAPI:
         # Mientras se cargan los usuarios, "no existe" podría ser falso (igual que el voto).
         if not user_loader.loaded:
             response.status_code = 503
-            return {"detail": "los usuarios se están cargando"}
+            return USERS_LOADING
         try:
             if not await recommendations_ready():
                 response.status_code = 409
@@ -197,7 +239,7 @@ def create_app(on_fatal) -> FastAPI:
             return {"detail": "no se pudieron leer las recomendaciones"}
         if found is None:
             response.status_code = 404
-            return {"detail": "no existe el usuario"}
+            return UNKNOWN_USER
         return found
 
     return app

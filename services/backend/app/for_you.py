@@ -22,32 +22,19 @@ from urllib.parse import quote
 import httpx
 from pymongo import AsyncMongoClient
 
-from app import catalog, rankings, recommender, users
+from app import catalog, rankings, recommender, user_genres, users
 
 LIMIT = rankings.PER_ROW  # igual que las filas por género, para que se vea como una más
 RANKING_MAX = 100  # el máximo de `limit` del recommender (9.4)
 
 CONTENT, GENRES, NONE = "content", "genres", "none"
 
-# Los mismos votos que lee el recommender (services/recommender/app/store.py).
-VALID_RATINGS = [1, 2, 3, 4, 5]
-
 log = logging.getLogger("backend")
 
 
-async def user_genres(mongo: AsyncMongoClient, user_id: str) -> list[str] | None:
-    """Los géneros elegidos ([] si no eligió o salteó); None si el usuario no existe."""
-    doc = await mongo.get_default_database()[users.COLLECTION].find_one({"_id": user_id}, {"genres": 1})
-    if doc is None:
-        return None
-    genres = doc.get("genres")
-    return [g for g in genres if isinstance(g, str)] if isinstance(genres, list) else []
-
-
 async def voted_ids(mongo: AsyncMongoClient, user_id: str) -> set[str]:
-    """Las películas que el usuario votó. Usa el índice por user_id (dataset/mongo-init.sh)."""
-    query = {"user_id": user_id, "deleted": False, "rating": {"$in": VALID_RATINGS}}
-    cursor = mongo.get_default_database()[users.REVIEWS].find(query, {"_id": 0, "movie_id": 1})
+    """Las películas que el usuario votó."""
+    cursor = mongo.get_default_database()[users.REVIEWS].find(users.votes_filter(user_id), {"_id": 0, "movie_id": 1})
     return {str(d["movie_id"]) for d in await cursor.to_list()}
 
 
@@ -72,8 +59,9 @@ async def genre_ids(http: httpx.AsyncClient, url: str, genres: list[str], exclud
 
 async def for_user(http: httpx.AsyncClient, url: str, mongo: AsyncMongoClient, user_id: str) -> dict | None:
     """None si el usuario no existe. Lanza RecommenderUnavailable o PyMongoError."""
-    genres = await user_genres(mongo, user_id)
-    if genres is None:
+    try:
+        genres = await user_genres.saved(mongo, user_id) or []  # nunca eligió o salteó: igual
+    except user_genres.UnknownUser:
         return None
     # El id ya existe en `users`, pero va en el path del pedido: se escapa igual.
     body = await recommender.get(http, url, f"/users/{quote(user_id, safe='')}/recommendations", {"limit": LIMIT})
