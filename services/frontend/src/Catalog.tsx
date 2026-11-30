@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { Card } from "./Card";
+import { ForYouRow } from "./ForYouRow";
 import { GenreRows } from "./GenreRows";
 import { fetchMovies, type CatalogResult } from "./movies";
 
@@ -42,7 +43,12 @@ export function Catalog() {
   return (
     <section className="catalog">
       {/* Las filas solo en el catálogo "de entrada": al buscar o cambiar de página, estorban. */}
-      {!query && page === 1 && <GenreRows />}
+      {!query && page === 1 && (
+        <>
+          <ForYouRow />
+          <GenreRows />
+        </>
+      )}
       <h2 className="section-title">{query.trim() ? `Resultados para "${query.trim()}"` : "Todo el catálogo"}</h2>
       <Results result={result} query={query} onRetry={() => setAttempt((n) => n + 1)} onPage={goToPage} />
     </section>
