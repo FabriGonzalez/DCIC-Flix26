@@ -9,7 +9,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY libs/common /libs/common
-RUN pip install "/libs/common[sync]"
+RUN pip install "/libs/common[sync]" google-genai==3.6.1
 
 COPY services/cleaning-agent/app ./app
 COPY services/cleaning-agent/main.py .

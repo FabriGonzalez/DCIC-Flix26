@@ -1,5 +1,6 @@
 """Limpieza contra Mongo real: marca, copia cruda, auditoría y repetición tras una caída."""
 
+import json
 from datetime import datetime
 
 import pytest
@@ -8,11 +9,12 @@ pytest.importorskip("pymongo")
 from bson import ObjectId  # noqa: E402
 
 from app import runner, store  # noqa: E402
+from app.inference import RULE as LLM_RULE  # noqa: E402
 
 pytestmark = pytest.mark.mongo
 
 WINNER, LOSER, OTHER = ObjectId(), ObjectId(), ObjectId()
-REVIEW_OF_LOSER, TEXT_RATING = ObjectId(), ObjectId()
+REVIEW_OF_LOSER, TEXT_RATING, NO_RATING = ObjectId(), ObjectId(), ObjectId()
 
 
 def _movie(_id, lastupdated, **fields):
@@ -173,3 +175,59 @@ def test_eventPendingUntilMarkedPublished(rawDb):
     assert runner.eventPending(rawDb)
     runner.markEventPublished(rawDb)
     assert not runner.eventPending(rawDb)
+
+
+class FakeRater:
+    """Le pone 3 a todo lo que le piden y anota cada lote."""
+
+    def __init__(self):
+        self.calls = []
+
+    def rate(self, prompt, payload, schema):
+        ids = [item["id"] for item in json.loads(payload)]
+        self.calls.append(ids)
+        return json.dumps([{"id": i, "rating": 3, "reason": "Tibia."} for i in ids]), "modelo-falso"
+
+
+@pytest.fixture
+def dbWithUnrated(rawDb):
+    # Sin rating y sin "N stars" en el texto: le toca al LLM (B15).
+    rawDb.reviews.insert_one(_review(NO_RATING, OTHER, user_id="usr_0003", rating=None))
+    return rawDb
+
+
+def test_withoutLlmTheRatingStaysNull(dbWithUnrated):
+    runner.runCleaning(dbWithUnrated)
+    assert dbWithUnrated.reviews.find_one({"_id": NO_RATING})["rating"] is None
+    assert dbWithUnrated.audit.find_one({"_id": NO_RATING}) is None
+
+
+def test_llmInfersRatingAndAuditsTheReason(dbWithUnrated):
+    rater = FakeRater()
+    runner.runCleaning(dbWithUnrated, rater)
+
+    assert rater.calls == [[str(NO_RATING)]]
+    assert dbWithUnrated.reviews.find_one({"_id": NO_RATING})["rating"] == 3
+    [change] = dbWithUnrated.audit.find_one({"_id": NO_RATING})["changes"]
+    assert (change["rule"], change["before"], change["after"]) == (LLM_RULE, None, 3)
+    assert change["note"] == "modelo-falso: Tibia."
+    assert dbWithUnrated.llmCache.count_documents({}) == 1
+
+
+def test_crashAfterTheLlmDoesNotPayAgain(dbWithUnrated, monkeypatch):
+    realReplace = store.replaceDocuments
+
+    def crash(*args):
+        raise RuntimeError("caída simulada")
+
+    monkeypatch.setattr(store, "replaceDocuments", crash)
+    first = FakeRater()
+    with pytest.raises(RuntimeError):
+        runner.runCleaning(dbWithUnrated, first)
+    assert len(first.calls) == 1
+
+    monkeypatch.setattr(store, "replaceDocuments", realReplace)
+    second = FakeRater()
+    runner.runCleaning(dbWithUnrated, second)
+    assert second.calls == []  # salió de la caché
+    assert dbWithUnrated.reviews.find_one({"_id": NO_RATING})["rating"] == 3

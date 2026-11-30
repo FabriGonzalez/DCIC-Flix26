@@ -76,3 +76,14 @@ def recommender_url() -> str:
 def llm_api_key() -> str | None:
     """Opcional (D15): sin key, las funciones con LLM quedan deshabilitadas."""
     return os.environ.get("LLM_API_KEY") or None
+
+
+# Modelos de Gemini estables, en el orden en que se prueban (fallback). Se cambia con
+# LLM_MODELS sin tocar código: Google da de baja modelos cada pocos meses.
+DEFAULT_LLM_MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash")
+
+
+def llm_models() -> list[str]:
+    """LLM_MODELS: nombres separados por comas. Vacía o ausente, los de DEFAULT_LLM_MODELS."""
+    models = [m.strip() for m in os.environ.get("LLM_MODELS", "").split(",") if m.strip()]
+    return models or list(DEFAULT_LLM_MODELS)
