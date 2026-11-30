@@ -3,14 +3,22 @@ import { Link, Route, Routes } from "react-router";
 import { Catalog } from "./Catalog";
 import { MovieDetailPage } from "./MovieDetail";
 import { NotFound } from "./NotFound";
+import { PendingVotesProvider } from "./pending";
 import { SearchBox } from "./SearchBox";
-import { StatusContext, useStatusPolling, useSystemStatus, type SystemState } from "./status";
+import { StatusProvider, useSystemStatus, type SystemState } from "./status";
+import { UserProvider } from "./user";
+import { UserPicker } from "./UserPicker";
 
 export function App() {
   return (
-    <StatusContext.Provider value={useStatusPolling()}>
-      <Layout />
-    </StatusContext.Provider>
+    // Arriba de todo: el estado y el usuario los leen el aviso, el encabezado y cada pantalla.
+    <StatusProvider>
+      <UserProvider>
+        <PendingVotesProvider>
+          <Layout />
+        </PendingVotesProvider>
+      </UserProvider>
+    </StatusProvider>
   );
 }
 
@@ -23,8 +31,9 @@ function Layout() {
             DCIC<span>Flix</span>
           </Link>
           <SearchBox />
-          {/* Lugar del menú de usuario (selector, arriba a la derecha). */}
-          <div className="topbar-user" />
+          <div className="topbar-user">
+            <UserPicker />
+          </div>
         </div>
       </header>
       <main className="page">
