@@ -29,3 +29,14 @@ def test_repr_no_muestra_la_contrasena(settings):
 def test_api_key_del_llm_es_opcional(monkeypatch):
     monkeypatch.setenv("LLM_API_KEY", "")
     assert config.llm_api_key() is None
+
+
+@pytest.mark.parametrize("value", ["", " , "])
+def test_modelos_del_llm_por_defecto(monkeypatch, value):
+    monkeypatch.setenv("LLM_MODELS", value)
+    assert config.llm_models() == list(config.DEFAULT_LLM_MODELS)
+
+
+def test_modelos_del_llm_en_orden_y_sin_espacios(monkeypatch):
+    monkeypatch.setenv("LLM_MODELS", " modelo-a ,modelo-b")
+    assert config.llm_models() == ["modelo-a", "modelo-b"]

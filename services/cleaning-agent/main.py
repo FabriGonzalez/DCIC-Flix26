@@ -21,6 +21,7 @@ from pymongo.database import Database
 from pymongo.errors import ConnectionFailure
 
 from app import runner, store
+from app.inference import Rater
 from dcicflix_common import config, topology
 from dcicflix_common import logging as logs
 from dcicflix_common.config import MongoSettings
@@ -32,8 +33,9 @@ log = logging.getLogger(SERVICE)
 
 
 class CleaningJob:
-    def __init__(self, db: Database):
+    def __init__(self, db: Database, rater: Rater | None):
         self.db = db
+        self.rater = rater
         self.error: BaseException | None = None
         self.published = False
         # daemon: un SIGTERM no espera a que termine la limpieza; al volver, se repite.
@@ -41,7 +43,7 @@ class CleaningJob:
 
     def _run(self) -> None:
         try:
-            runner.runCleaning(self.db)
+            runner.runCleaning(self.db, self.rater)
         except BaseException as exc:  # cualquier falla la informa el hilo principal
             self.error = exc
 
@@ -77,14 +79,24 @@ def publishDataCleaned(connection: pika.BlockingConnection, state: dict) -> None
 
 
 def setup(mongoClient: MongoClient) -> worker.Hooks:
-    job = CleaningJob(mongoClient[MongoSettings.from_env().db])
+    job = CleaningJob(mongoClient[MongoSettings.from_env().db], makeRater())
     job.thread.start()
     return worker.Hooks(tick=job.tick)
 
 
+def makeRater() -> Rater | None:
+    # Sin API key la app funciona: la limpieza con LLM queda deshabilitada (D15).
+    apiKey = config.llm_api_key()
+    if apiKey is None:
+        log.warning("sin LLM_API_KEY: la limpieza con LLM queda deshabilitada")
+        return None
+    from app.gemini import GeminiRater  # el SDK solo se carga si hay key
+
+    models = config.llm_models()
+    log.info("LLM habilitado: %s", ", ".join(models))
+    return GeminiRater(apiKey, models)
+
+
 if __name__ == "__main__":
     logs.setup(SERVICE)
-    # Sin API key la app funciona: la limpieza con LLM queda deshabilitada (D15).
-    if config.llm_api_key() is None:
-        log.warning("sin LLM_API_KEY: la limpieza con LLM queda deshabilitada")
     worker.main(SERVICE, setup)
