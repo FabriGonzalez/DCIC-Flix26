@@ -355,6 +355,84 @@ La consigna pide una ruta **oculta**: `http://localhost:8080/audit` no tiene enl
 
 La duración que muestra es la de la última corrida: si la limpieza se repitió tras una caída, reusando la caché del LLM, es la de esa repetición.
 
+## Motor de recomendaciones
+
+El `recommender` arma tres listas: el ranking de la portada (y sus filas por género), "Para vos" y "Películas similares". La estrategia es un **híbrido de contenido y calidad**: el contenido (trama, géneros y personas) expresa el gusto del usuario, y un ranking bayesiano que parte de IMDb mide la calidad. No usa filtrado colaborativo. El flujo de una petición y la API están en [Recomendaciones](#recomendaciones). Las decisiones, las alternativas descartadas y los scripts que reproducen cada número están en [docs/recomendador.md](docs/recomendador.md).
+
+### Qué dicen los datos
+
+- **Pocos votos por película:** mediana de 2, el 40 % de las votadas tiene uno solo, unas 7.400 no tienen ninguno, y la matriz usuario × película está ocupada en un 0,24 %. El filtrado colaborativo ("a quienes les gustó X también les gustó Y") necesita muchos votantes en común y no puede ubicar películas sin votos, así que se descarta. Con él se descarta también el híbrido contenido + colaborativo.
+- **Mucha metadata:** `plot`, `genres`, `directors`, `cast` y `writers` en casi todas, e `imdb.rating` con `imdb.votes` en 19.705 de 19.842.
+- **Los votos del dataset no reflejan gustos.** Para cada usuario se escondió una película que le gustó y se miró si cada señal la acercaba más a sus otras películas bien votadas que a las mal votadas (50 % es azar). Con los votos tal cual, la cercanía en `imdb.rating` acierta el 84 % sin mirar el contenido. Restando a cada voto lo que cualquiera le pondría a esa película según IMDb, todas las señales caen a ≈ 50 %. Los usuarios puntúan la calidad de la película más ruido: parecen sintéticos (es una inferencia, el dataset no lo dice). Por eso **sus votos sirven para medir calidad, pero no para ajustar el modelo de gustos** ([sección 6](docs/recomendador.md#6-evaluación-r13)).
+
+### Calidad: promedio bayesiano sobre IMDb
+
+Ordenar por promedio de estrellas pone primera a una película con un solo 5. Se usa el promedio bayesiano del ranking de IMDb, pero partiendo de lo que IMDb dice de cada película en lugar del promedio global:
+
+```
+WR = (v·R + m·Q₅) / (v + m)
+```
+
+`R` y `v` son el promedio y la cantidad de votos propios. `Q₅` es el `imdb.rating` con su propio bayesiano (cuentan `imdb.votes`, con `M = 3.000`), pasado a 1–5 con una regresión que se recalcula al indexar. Con `m = 5` votos propios, la película pesa mitad lo propio y mitad IMDb.
+
+- **Por qué IMDb como punto de partida:** sin él, las ~7.400 películas sin votos quedan empatadas en el promedio global. Con IMDb solo, los votos que se hacen en la app no moverían la portada.
+- **Evidencia:** se escondió la mitad de los votos de cada película con 2 o más y se predijeron con la otra mitad (RMSE, menor es mejor):
+
+  | Predicción | RMSE |
+  | :-- | --: |
+  | Promedio global para todas | 0,883 |
+  | Solo votos propios | 0,778 |
+  | Solo IMDb | 0,751 |
+  | **IMDb + votos propios, `m = 5`** | **0,725** |
+
+  `m = 5` es el mejor de la grilla. `M = 3.000` (≈ la mediana de `imdb.votes`) es por criterio: el error mínimo es con `M = 0`, apenas un 0,7 % menor, pero deja en el top 10 películas con 9,3 en IMDb y 41 votos. El dataset no sirve para decidirlo, porque sus usuarios siguen a `imdb.rating` sin importar cuántos votos tiene.
+- **Dónde se usa:** el ranking de usuario sin votos, las filas por género y el piso de calidad de las recomendaciones personalizadas. Se recalcula cada 60 s en segundo plano: un voto nuevo mueve la portada en menos de un minuto.
+- **Onboarding:** el usuario nuevo elige de 1 a 3 géneros. Solo ordenan la portada y arman su "Para vos" inicial (lo mejor dentro de sus géneros). No entran en el puntaje por contenido: el gusto lo dan los votos.
+
+### Gustos: similitud por contenido
+
+```
+similitud(A, B) = 0,2·plot + 0,4·géneros + 0,4·personas
+```
+
+| Señal | Representación | Qué aporta |
+| :-- | :-- | :-- |
+| Plot | Embedding del texto (`all-MiniLM-L6-v2`, local, dentro del contenedor) | De qué trata. Es la única señal que generaliza: dos tramas de atracos quedan cerca sin compartir personas. Sus 10 vecinas comparten algún género en el 71 % de los casos, contra el 49 % al azar |
+| Géneros | Una posición por género | Señal gruesa |
+| Personas | `directors`, `cast` y `writers`, ponderadas por rareza (TF-IDF) | Autor, estilo y época. Compartir a alguien de 3 películas dice más que a alguien de 60 |
+
+- **Calibración:** cada señal se divide por el valor típico de su 10.º vecino, porque las escalas no son comparables (géneros varía tres veces más que el plot). El aporte de personas tiene tope, para que compartir a alguien muy raro no tape lo demás.
+- **Perfil del usuario:** cada voto pesa `estrellas − punto medio del usuario`, con su promedio corregido hacia el global (`k = 5`). Un 5 acerca, un 1 aleja y un 3 no aporta. Para quien pone 4 a todo, un 4 cuenta como tibio. Con un solo voto ya hay perfil.
+- **Ajuste final:** al puntaje se le suma un bonus por calidad, 0,2·WR estandarizado, para que entre dos igual de parecidas gane la mejor (lo recomendado pasa de un WR promedio de 3,37 a 3,64). Después la lista se arma de a una con MMR (λ = 0,8): cada candidata pierde puntos si se parece mucho a una ya elegida, para no devolver tres secuelas seguidas.
+- **Explicación:** cada recomendada trae la película votada que más aportó ("porque te gustó *Heat*").
+- **"Películas similares"** usa la misma similitud, el mismo piso y el mismo MMR.
+
+### Cómo se eligieron los pesos
+
+Como los votos del dataset no tienen gustos, se armaron casos con respuesta conocida: un usuario ficticio vota con 5 ★ tres películas de un conjunto que "va junto" (mismo director, misma saga o misma combinación de géneros; 412 conjuntos) y se mide qué parte del resto aparece en sus 20 primeras recomendaciones (recall@20):
+
+| Pesos (plot · géneros · personas) | Recall@20 |
+| :-- | --: |
+| 0,1 · 0,4 · 0,5 (el mejor de la grilla) | 94,9 % |
+| **0,2 · 0,4 · 0,4 (elegido)** | **89,0 %** |
+| ⅓ · ⅓ · ⅓ | 75,0 % |
+| Solo personas · solo géneros · solo plot | 63,9 % · 39,7 % · 26,3 % |
+
+No se eligió el mejor porque la prueba no puede medir lo que aporta el plot: los conjuntos se definen con los campos `directors` y `genres`, y un conjunto "por tema" solo podría armarse con el propio plot, a su favor. El criterio fue el mayor peso del plot que conserva el 90 % del recall máximo. El mismo criterio fijó el piso de calidad, y con el MMR el resultado final es **83,5 %**.
+
+### Rendimiento
+
+- **Ninguna petición calcula contra todo el catálogo:** al indexar se guardan las 100 películas más parecidas a cada una (16–19 s, 16 MB; la matriz completa ocuparía 1,6 GB). "Para vos" suma sobre las listas de lo que votó el usuario y aplica MMR entre ≈ 200 candidatas.
+- **Medido desde el `backend`:** "Para vos", mediana 10–11 ms; "Similares", 5,4 y 36,1 ms (objetivo: < 100 ms).
+- **Sin reentrenar:** un voto cambia "Para vos" en la petición siguiente, porque se leen los votos del usuario en cada una.
+- **Embeddings:** en el primer arranque es lo que más tarda (≈ 7,5 min en Docker para 19.135 plots). Empiezan sin esperar la limpieza, que no toca `plot`, y quedan en un volumen por hash del texto: el segundo arranque no embebe nada.
+
+### Limitaciones
+
+- La prueba de conjuntos escondidos mide coherencia ("recomienda lo del mismo tipo"), no si a una persona le gusta lo recomendado. No hubo evaluación con personas.
+- El peso del plot es por criterio, no medido.
+- Al sumar sobre vecinas precalculadas, se recomienda lo que se parece **mucho a alguna** película votada, no lo que se parece un poco a todas, y un voto negativo solo hunde a sus vecinas.
+
 ## Pendiente
 
 Decisiones abiertas:
@@ -363,5 +441,4 @@ Decisiones abiertas:
 
 Secciones a completar con la implementación:
 
-- Estrategia del motor de recomendaciones y justificación del modelo: está completa en [docs/recomendador.md](docs/recomendador.md), con la implementación en la sección 9.6. Falta resumirla acá.
 - Integraciones con LLM en la interfaz (traducción, chat).
