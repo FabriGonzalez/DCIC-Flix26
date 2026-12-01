@@ -346,7 +346,7 @@ frontend: sin depends_on
 
 ### Configuración (D15)
 
-- Cada servicio recibe **solo sus variables** por `environment:`, con anclas YAML (`x-mongo-env`, `x-rabbit-env`). Sin `env_file` común: la key del LLM llega solo a `backend` y `cleaning-agent`.
+- Cada servicio recibe **solo sus variables** por `environment:`, con anclas YAML (`x-mongo-env`, `x-rabbit-env`). Sin `env_file` común: la key del LLM llega solo a `cleaning-agent` y `chat` (el `backend` la recibía sin usarla; se la sacó con el chat, [chat.md](chat.md), C15).
 - `config.py` arma la URI de Mongo con `authSource=admin` y la contraseña escapada con `quote_plus`.
 - `MONGO_DB=peliculas-proyectos` fijo en el compose, fuera de `.env`: el `mongo-init.sh` lo tiene escrito en el código.
 - `LLM_API_KEY` es opcional en `config.py`; el resto de las variables son obligatorias.
@@ -373,6 +373,7 @@ frontend: sin depends_on
 - **La salida a internet se prueba por IP (`1.1.1.1:443`) y por nombre (`one.one.one.one:443`).** Medido: en un contenedor que solo está en `internal-net`, Docker ni siquiera resuelve nombres externos (`Temporary failure in name resolution`). Probar solo por nombre no distinguiría "sin DNS" de "sin ruta". Por IP da `Network is unreachable`: el aislamiento es real.
 - Comprobado que los tests fallan con la matriz equivocada, y que se saltean con un destino inalcanzable desde el host.
 - **En F4:** el `backend` resuelve `mongodb`, `rabbitmq` y `recommender` y sale a internet (criterio 4: traducción y chat); el `recommender` no sale y no resuelve `frontend`. `test_health_http` pide `/health` desde adentro de cada contenedor y exige las críticas y las informativas de `spec.HTTP_HEALTH_INFO`.
+  - **Con el chat ([chat.md](chat.md)):** el LLM del chat lo llama el servicio `chat`, que sale por `egress-net`; el `backend` lo alcanza por `internal-net`. El `backend` sigue en `public-net`, que tiene salida, por si la traducción la necesita. `spec.HTTP_HEALTH_CRITICAL` dice las críticas de cada servicio: el `chat` no usa Rabbit.
 - Cada fase agrega los tests de lo que construye.
 
 ## Fases de implementación
