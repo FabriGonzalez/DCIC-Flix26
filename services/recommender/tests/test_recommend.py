@@ -5,7 +5,7 @@ import pytest
 
 from app import params
 from app.index import build_quality
-from app.recommend import CONTENT, RANKING, for_user, midpoint, mmr, ranking, similar
+from app.recommend import CONTENT, RANKING, for_user, midpoint, mmr, ranking, search, similar
 
 import toy
 
@@ -110,3 +110,22 @@ def test_ranking_by_genre_and_exclusions(setup):
     m0 = catalog.rows["m0"]
     items = ranking(quality, limit=5, excluded={m0}, genre="Crime")
     assert sorted(ids(catalog, items)) == ["m1", "m2"]
+
+
+def test_search_orders_by_plot_similarity(setup):
+    catalog, _ = setup
+    items = search(catalog, np.array([2.0, 0.0, 0.0]), limit=3)  # sin normalizar: search lo hace
+    assert ids(catalog, items) == ["m0", "m1", "m2"]  # los atracos, del más parecido al menos
+    assert items[0].score == pytest.approx(1.0)
+
+
+def test_search_never_returns_movies_without_plot(setup):
+    catalog, _ = setup
+    found = ids(catalog, search(catalog, np.array([0.0, 0.0, 1.0]), limit=100))
+    assert "m6" not in found
+    assert len(found) == len(catalog) - 1
+
+
+def test_search_with_an_empty_query_returns_nothing(setup):
+    catalog, _ = setup
+    assert search(catalog, np.zeros(3), limit=5) == []

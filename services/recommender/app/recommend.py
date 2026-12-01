@@ -131,3 +131,22 @@ def mmr(scores: np.ndarray, sim: np.ndarray, limit: int, lam: float = params.LAM
         free[best] = False
         max_sim = np.maximum(max_sim, sim_n[best])
     return chosen
+
+
+def search(catalog: Catalog, query: np.ndarray, limit: int) -> list[Item]:
+    """Búsqueda por trama para el chat: las `limit` películas cuyo plot más se parece a `query`.
+
+    query: el embedding de un texto, con el mismo modelo que los plots. Las filas de
+    catalog.plot ya tienen largo 1, así que el producto punto es el coseno. Solo el plot:
+    sin géneros, personas ni WR, que el chat filtra y ordena por su cuenta. Las películas
+    sin plot (fila de ceros) no entran.
+    """
+    norm = float(np.linalg.norm(query))
+    if norm == 0 or limit <= 0:
+        return []
+    scores = catalog.plot @ (query.astype(np.float32) / norm)
+    rows = np.flatnonzero(catalog.plot.any(axis=1))
+    if len(rows) > limit:
+        rows = rows[np.argpartition(-scores[rows], limit - 1)[:limit]]
+    rows = rows[np.argsort(-scores[rows], kind="stable")]
+    return [Item(int(row), float(scores[row])) for row in rows]
