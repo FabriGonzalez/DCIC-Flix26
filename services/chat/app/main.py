@@ -3,6 +3,12 @@
 Solo HTTP interno: está en internal-net (Mongo y recommender) y en egress-net (Gemini),
 sin puerto publicado. El frontend le llega a través del backend (C2).
 
+    POST /chat  {mensajes: [{rol, texto, peliculas?}], usuario?: {id, para_vos}}
+                → {texto, peliculas: [movie_id]}
+      422 formato · 503 sin API key, LLM sin respuesta o Mongo caído
+
+Los ids de `peliculas` los completa el backend con las tarjetas (C11).
+
 /health (D12): crítica Mongo; informativa el recommender. Sin Rabbit: el chat no usa
 colas, así que no usa DataService, que exige Rabbit y la topología. El LLM queda fuera
 del health (D12: una API externa caída no tira servicios propios); el cuerpo dice si
@@ -20,12 +26,19 @@ from contextlib import asynccontextmanager
 import httpx
 import uvicorn
 from fastapi import FastAPI, Response
+from pymongo.errors import PyMongoError
 
 from dcicflix_common import config
 from dcicflix_common import logging as logs
 from dcicflix_common.aio import mongo
 from dcicflix_common.aio.monitor import HealthMonitor
 from dcicflix_common.config import ConfigError, MongoSettings
+
+from app import conversation
+from app.conversation import Message
+from app.llm import Gemini, LlmUnavailable
+from app.schema import ChatRequest
+from app.tools import Toolbox, User
 
 SERVICE = "chat"
 PORT = 8000
@@ -39,6 +52,7 @@ def create_app(on_fatal) -> FastAPI:
     http = httpx.AsyncClient(timeout=3)
     api_key = config.llm_api_key()
     models = config.chat_llm_models()
+    llm = Gemini(api_key, models) if api_key else None
 
     async def check_mongo() -> None:
         await mongo.ping(mongo_client)
@@ -82,6 +96,26 @@ def create_app(on_fatal) -> FastAPI:
     async def health(response: Response) -> dict:
         response.status_code, body = monitor.response()
         return {**body, "llm": api_key is not None}
+
+    @app.post("/chat")
+    async def chat(request: ChatRequest, response: Response) -> dict:
+        if llm is None:
+            response.status_code = 503
+            return {"detail": "el chat no está disponible: falta la API key del LLM"}
+        user = None if request.usuario is None else User(request.usuario.id, request.usuario.para_vos)
+        toolbox = Toolbox(mongo_client, http, recommender_url, user)
+        messages = [Message(m.rol, m.texto, m.peliculas) for m in request.mensajes]
+        try:
+            result = await conversation.reply(llm, toolbox, messages)
+        except LlmUnavailable as exc:
+            log.warning("chat sin LLM: %s", exc)
+            response.status_code = 503
+            return {"detail": "el asistente no responde ahora, probá en un rato"}
+        except PyMongoError as exc:
+            log.warning("chat sin MongoDB: %s", type(exc).__name__)
+            response.status_code = 503
+            return {"detail": "no se pudo leer el catálogo"}
+        return {"texto": result.text, "peliculas": result.movie_ids}
 
     return app
 

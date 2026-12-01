@@ -289,3 +289,22 @@ def test_profile_with_user(seeded):
     ]
     assert [m["titulo"] for m in profile["para_vos"]] == ["Amèlie", "Band of Brothers"]
     assert seen == {str(HEAT), str(COLLATERAL), str(AMELIE), str(BROTHERS)}
+
+
+# --- Historial -----------------------------------------------------------------------------
+
+
+@pytest.mark.mongo
+def test_remember_only_active_movies(seeded):
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(fake_recommender())) as http:
+            mongo = AsyncMongoClient(seeded)
+            try:
+                box = Toolbox(mongo, http, URL, None)
+                return await box.remember([str(HEAT), str(HEAT_COPY), str(LOST), "inventado", str(HEAT)]), box.seen
+            finally:
+                await mongo.close()
+
+    found, seen = asyncio.run(go())
+    assert found == {str(HEAT): f"Heat (1995), id {HEAT}", str(LOST): f"Lost Reel, id {LOST}"}
+    assert seen == {str(HEAT), str(LOST)}

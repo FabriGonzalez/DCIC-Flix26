@@ -4,3 +4,4 @@ uvicorn==0.54.0
 httpx==0.28.1
 # Argumentos de las herramientas (ya viene con FastAPI; fijado para que coincida con los tests).
 pydantic==2.14.4
+google-genai==3.6.1

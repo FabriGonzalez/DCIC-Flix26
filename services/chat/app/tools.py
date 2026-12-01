@@ -243,6 +243,26 @@ class Toolbox:
             "para_vos": await self._summaries([by_id[i] for i in for_you if i in by_id]),
         }
 
+    # --- Historial ------------------------------------------------------------------------
+
+    async def remember(self, ids: list[str]) -> dict[str, str]:
+        """Las películas que mostraron las respuestas anteriores, como "Título (año), id ...".
+
+        Quedan en `seen`: se pueden volver a citar. Los ids llegan del navegador, así que solo
+        cuentan los de películas activas; uno inventado no se recuerda ni se puede citar.
+        """
+        wanted = [ObjectId(i) for i in dict.fromkeys(ids) if ObjectId.is_valid(i)]
+        if not wanted:
+            return {}
+        cursor = self.db["movies"].find({"_id": {"$in": wanted}, **ACTIVE}, {"title": 1, "year": 1})
+        found = {}
+        for d in await cursor.to_list():
+            movie_id = str(d["_id"])
+            year = f" ({d['year']})" if d.get("year") else ""
+            found[movie_id] = f"{d.get('title')}{year}, id {movie_id}"
+        self.seen.update(found)
+        return found
+
     # --- Piezas comunes -------------------------------------------------------------------
 
     async def _recommender(self, path: str, params: dict, *, missing: str | None = None) -> dict:
