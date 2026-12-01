@@ -11,11 +11,12 @@ para cubrir los segundos que dura la limpieza.
 """
 
 import logging
-import re
 from typing import Any
 
 from bson import ObjectId
 from pymongo import AsyncMongoClient
+
+from dcicflix_common import text
 
 COLLECTION = "movies"
 PAGE_SIZE = 24  # divisible por 2, 3, 4 y 6: la grilla queda completa en cualquier ancho
@@ -55,17 +56,10 @@ def to_card(document: dict) -> dict:
 
 
 def title_filter(query: str) -> dict:
-    """Filtro de búsqueda por título: contiene el texto, sin distinguir mayúsculas.
-
-    El dataset perdió los caracteres no ASCII: los reemplazó por `è` (A13). Buscar "Amélie"
-    tiene que encontrar "Amèlie", así que la consulta se normaliza igual (contrato de
-    ANOMALIAS, "texto"). Los datos no se tocan.
-    """
-    normalized = "".join(c if c.isascii() else "è" for c in query.strip())
-    if not normalized:
-        return {}
-    # re.escape: lo que escribe el usuario es texto, no una expresión regular.
-    return {"title": {"$regex": re.escape(normalized), "$options": "i"}}
+    """Filtro de búsqueda por título: contiene el texto, sin distinguir mayúsculas y con la
+    normalización de `è` del dataset (text.contains)."""
+    condition = text.contains(query)
+    return {} if condition is None else {"title": condition}
 
 
 def pipeline(query: str, page: int) -> list[dict]:
