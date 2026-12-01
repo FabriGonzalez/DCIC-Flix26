@@ -158,7 +158,7 @@ services:
       start_period: 10s
 
   # API HTTP en el 8000, sin publicar: se llega por el proxy /api del frontend.
-  # public-net: frontend y salida a internet (API del LLM). internal-net: datos.
+  # public-net: el frontend. internal-net: datos, recommender y chat.
   backend:
     build:
       context: .
@@ -167,11 +167,11 @@ services:
     environment:
       <<: [*mongo-env, *rabbit-env, *log-env]
       RECOMMENDER_URL: http://recommender:8000
-      LLM_API_KEY: ${LLM_API_KEY:-}
+      CHAT_URL: http://chat:8000
     networks:
       - public-net
       - internal-net
-    # Sin depends_on del recommender: es informativo (D12).
+    # Sin depends_on del recommender ni del chat: son informativos (D12).
     depends_on: *data-depends-on
     healthcheck: *http-healthcheck
 
@@ -189,6 +189,28 @@ services:
     networks:
       - internal-net
     depends_on: *data-depends-on
+    healthcheck: *http-healthcheck
+
+  # Conversa sobre el catálogo con Gemini (docs/chat.md). API HTTP en el 8000, sin publicar:
+  # el frontend le llega a través del backend. internal-net: Mongo (solo lectura) y el
+  # recommender. egress-net: salida a la API del LLM.
+  chat:
+    build:
+      context: .
+      dockerfile: services/chat/Dockerfile
+    restart: unless-stopped
+    environment:
+      <<: [*mongo-env, *log-env]
+      RECOMMENDER_URL: http://recommender:8000
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      CHAT_LLM_MODELS: ${CHAT_LLM_MODELS:-}
+    networks:
+      - internal-net
+      - egress-net
+    # Sin Rabbit: el chat no usa colas. Sin depends_on del recommender: es informativo (D12).
+    depends_on:
+      mongodb:
+        condition: service_healthy
     healthcheck: *http-healthcheck
 
   # Consume la cola interactions y guarda los votos en Mongo.
@@ -226,7 +248,7 @@ networks:
   # Datos y mensajería. Sin salida a internet.
   internal-net:
     internal: true
-  # Salida del cleaning-agent hacia la API del LLM.
+  # Salida del cleaning-agent y del chat hacia la API del LLM.
   egress-net: {}
 
 volumes:

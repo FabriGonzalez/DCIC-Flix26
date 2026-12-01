@@ -69,8 +69,13 @@ def log_level() -> str:
 
 
 def recommender_url() -> str:
-    """URL base del recommender, para el backend (por ejemplo http://recommender:8000)."""
+    """URL base del recommender, para el backend y el chat (por ejemplo http://recommender:8000)."""
     return _require("RECOMMENDER_URL")["RECOMMENDER_URL"].rstrip("/")
+
+
+def chat_url() -> str:
+    """URL base del chat, para el backend (por ejemplo http://chat:8000)."""
+    return _require("CHAT_URL")["CHAT_URL"].rstrip("/")
 
 
 def llm_api_key() -> str | None:
@@ -85,5 +90,24 @@ DEFAULT_LLM_MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-
 
 def llm_models() -> list[str]:
     """LLM_MODELS: nombres separados por comas. Vacía o ausente, los de DEFAULT_LLM_MODELS."""
-    models = [m.strip() for m in os.environ.get("LLM_MODELS", "").split(",") if m.strip()]
-    return models or list(DEFAULT_LLM_MODELS)
+    return _model_list("LLM_MODELS", DEFAULT_LLM_MODELS)
+
+
+# Los del chat (docs/chat.md, C16), aparte de los de la limpieza: el chat necesita respuestas
+# rápidas y la limpieza, cuota para miles de reseñas. Se cambian con CHAT_LLM_MODELS.
+DEFAULT_CHAT_LLM_MODELS = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-3-flash-preview",
+)
+
+
+def chat_llm_models() -> list[str]:
+    """CHAT_LLM_MODELS: como LLM_MODELS, para el chat. Vacía o ausente, DEFAULT_CHAT_LLM_MODELS."""
+    return _model_list("CHAT_LLM_MODELS", DEFAULT_CHAT_LLM_MODELS)
+
+
+def _model_list(variable: str, default: tuple[str, ...]) -> list[str]:
+    models = [m.strip() for m in os.environ.get(variable, "").split(",") if m.strip()]
+    return models or list(default)

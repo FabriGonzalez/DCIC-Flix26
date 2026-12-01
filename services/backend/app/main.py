@@ -1,8 +1,8 @@
 """backend: /health (D12), /status (status.py), /audit (audit.py), /movies (catalog.py), la ficha (movie.py,
 reviews.py), las similares (similar.py), las filas por género (rankings.py), "Para vos" (for_you.py), los géneros del usuario (user_genres.py), los votos (votes.py, publisher.py) y /users (users.py).
 
-Críticas: Mongo, Rabbit y la topología. Informativa: el recommender. Si no está
-listo, el backend sigue sano y el catálogo, navegable.
+Críticas: Mongo, Rabbit y la topología. Informativas: el recommender y el chat. Si no
+están, el backend sigue sano y el catálogo, navegable.
 
 Ante un error irrecuperable (D14), detiene uvicorn y el proceso termina con código 1;
 `restart: unless-stopped` lo vuelve a levantar.
@@ -35,7 +35,12 @@ def create_app(on_fatal) -> FastAPI:
     http = httpx.AsyncClient(timeout=3)
     recommender_url = config.recommender_url()
     recommender = status.RecommenderProbe(http, recommender_url)
-    data = DataService(SERVICE, on_fatal=on_fatal, info={"recommender": recommender.check})
+    chat_url = config.chat_url()
+
+    async def check_chat() -> None:
+        (await http.get(f"{chat_url}/health")).raise_for_status()
+
+    data = DataService(SERVICE, on_fatal=on_fatal, info={"recommender": recommender.check, "chat": check_chat})
     user_loader = users.UserLoader(data.mongo, on_fatal=on_fatal)
 
     @asynccontextmanager
