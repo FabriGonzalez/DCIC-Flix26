@@ -16,10 +16,10 @@ No requiere pasos manuales: la carga del dataset, la declaración de colas, la l
 
 La aplicación queda en **http://localhost:8080** (el puerto se cambia con `FRONTEND_PORT` en `.env`). Por ahora muestra el catálogo con búsqueda por título (`/api/movies`), la ficha de cada película con sus reseñas (`/api/movies/{id}` y `/api/movies/{id}/reviews`) y, cuando las recomendaciones están listas, lo mejor de cada género arriba del catálogo (`/api/rankings`) y las películas similares de cada una (`/api/movies/{id}/similar`). Arriba a la derecha se elige el usuario (`/api/users`), y desde la ficha se vota con reseña (`POST /api/movies/{id}/reviews`). Con un usuario elegido, la portada suma la fila "Para vos" (`/api/users/{id}/recommendations`) y pone sus géneros primero; a los usuarios nuevos, sin votos, les pregunta qué géneros les gustan (`/api/users/{id}/genres`). Abajo a la derecha, el asistente responde preguntas sobre el catálogo con un LLM (`/api/chat`). Arriba, un aviso mientras se limpian los datos o se preparan las recomendaciones (`/api/status`); en ese rato el catálogo se puede recorrer, pero todavía no se puede votar ni usar el asistente.
 
-- **`.env` es opcional.** Sin él se usan valores de desarrollo. Para cambiarlos, copiar [.env.example](.env.example) a `.env`. La API key del LLM también es opcional: sin ella, las funciones que usan el LLM quedan deshabilitadas (el asistente avisa que no está disponible y la limpieza deja sin rating las reseñas que lo necesitaban).
+- **`.env` con la API key del LLM:** se entrega aparte. Se pega en la raíz del repositorio, junto a `docker-compose.yml`, y con eso `docker compose up --build` levanta la aplicación completa. Sin `.env` también levanta, con los valores de desarrollo, pero sin las funciones que usan el LLM: el asistente avisa que no está disponible y la limpieza deja sin rating las reseñas que lo necesitaban. Para cambiar otros valores, ver [.env.example](.env.example).
 - **`topology-init` en `Exited (0)` es lo esperado:** declara las colas de RabbitMQ y termina.
 - `backend`, `recommender` y `chat` exponen `GET /health` en el puerto 8000, sin publicar en el host. Los workers sin HTTP (`ingest-consumer`, `cleaning-agent`) dejan su estado en un archivo de latido: `docker compose exec ingest-consumer cat /tmp/health.json`. Si un servicio está *unhealthy*, el motivo aparece en `docker inspect --format '{{json .State.Health.Log}}' <contenedor>`.
-- La primera carga del dataset tarda alrededor de un minuto. Para recargarlo desde cero: `docker compose down -v`.
+- **El primer arranque tarda unos 20 minutos** hasta que está todo disponible: unos 6 de build y unos 13 de limpieza con el LLM, medido en un clon limpio. El catálogo se puede recorrer desde el primer minuto, cuando termina la carga del dataset. La limpieza depende de cómo responda Gemini: si está saturado, prueba el modelo siguiente o espera y reintenta, y tarda más. Los arranques siguientes reusan los volúmenes: no vuelven a cargar el dataset ni a limpiar. Para recargar desde cero: `docker compose down -v`.
 
 ### Modo desarrollo del frontend
 
@@ -461,10 +461,4 @@ No se eligió el mejor porque la prueba no puede medir lo que aporta el plot: lo
 
 ## Pendiente
 
-Decisiones abiertas:
-
-- **API key del LLM para la evaluación:** por ahora va en `.env`. A consultar con la cátedra: pasarle un `.env` armado con la entrega, o una key de un proyecto de Google sin facturación incluida en el repo (en un repo público queda expuesta, así que solo si se acepta que puedan agotarle la cuota).
-
-Secciones a completar con la implementación:
-
-- Integraciones con LLM en la interfaz: falta la traducción. El chat está hecho ([docs/chat.md](docs/chat.md)).
+- **Traducción con LLM (opcional):** la otra integración con LLM en la interfaz. No es obligatoria y puede que no se haga. El chat está hecho ([docs/chat.md](docs/chat.md)).
