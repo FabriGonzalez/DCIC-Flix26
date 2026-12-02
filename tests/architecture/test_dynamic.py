@@ -107,7 +107,7 @@ def test_health_http(service, containers):
     body = result["body"]
     assert result["code"] == 200, body
     assert body["service"] == service
-    assert set(body["dependencies"]) == {"mongodb", "rabbitmq", "topology"}
+    assert set(body["dependencies"]) == spec.HTTP_HEALTH_CRITICAL[service]
     # Las informativas aparecen en info, y con todo levantado están en ok.
     assert body["info"] == dict.fromkeys(spec.HTTP_HEALTH_INFO[service], "ok")
 

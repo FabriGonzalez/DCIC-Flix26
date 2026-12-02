@@ -8,6 +8,7 @@ el backend desde MongoDB.
     GET /movies/{movie_id}/similar?limit=10         {items: [{movie_id, score}]}       404 si no está activa
     GET /rankings?genre=&limit=20                   {genre, items: [{movie_id, wr}]}   404 si el género no existe
     GET /genres                                     {items: [{genre, movies}]}
+    GET /search?q=&limit=100                        {items: [{movie_id, score}]}       para el chat
 
 - Sin índice (embebiendo, esperando la limpieza o indexando por primera vez): 503 con
   {detail, phase}. Al reindexar se sigue respondiendo con el índice anterior.
@@ -15,7 +16,10 @@ el backend desde MongoDB.
 - Cada petición toma `recommender.index` una sola vez: catálogo y calidad del mismo momento,
   aunque el WR se recalcule o se reindexe en el medio.
 - Regla del event loop: for_user y similar (≈ 5–12 ms) van en un hilo; los rankings y
-  los géneros solo leen listas ya calculadas.
+  los géneros solo leen listas ya calculadas. /search embebe la consulta y la compara con
+  todos los plots: va en un hilo.
+- /search: `q` en inglés, como los plots (el chat se lo pide así al LLM). Se compara solo
+  con el plot; filtrar y ordenar por otros campos lo hace el chat.
 """
 
 import asyncio
@@ -26,9 +30,11 @@ from pymongo.errors import PyMongoError
 
 from app import store
 from app.lifecycle import Index, Recommender
-from app.recommend import Item, for_user, ranking, similar
+from app.query import QueryEmbedder
+from app.recommend import Item, for_user, ranking, search, similar
 
 LIMIT_MAX = 100
+QUERY_MAX = 500  # caracteres: una descripción de trama, no un texto largo
 RETRY_AFTER = "5"  # segundos: el indexado tarda ≈ 17 s, el primer embedding ≈ 8 min
 
 
@@ -37,8 +43,8 @@ class NotReady(Exception):
         self.phase = phase
 
 
-def install(app: FastAPI, recommender: Recommender) -> None:
-    app.include_router(_router(recommender))
+def install(app: FastAPI, recommender: Recommender, queries: QueryEmbedder) -> None:
+    app.include_router(_router(recommender, queries))
 
     @app.exception_handler(NotReady)
     async def not_ready(request: Request, exc: NotReady) -> JSONResponse:
@@ -49,7 +55,7 @@ def install(app: FastAPI, recommender: Recommender) -> None:
         )
 
 
-def _router(recommender: Recommender) -> APIRouter:
+def _router(recommender: Recommender, queries: QueryEmbedder) -> APIRouter:
     api = APIRouter()
 
     def current() -> Index:
@@ -98,6 +104,17 @@ def _router(recommender: Recommender) -> APIRouter:
         counts = current().catalog.genre_counts()
         ordered = sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))
         return {"items": [{"genre": genre, "movies": movies} for genre, movies in ordered]}
+
+    @api.get("/search")
+    async def search_plots(
+        q: str = Query(..., min_length=1, max_length=QUERY_MAX), limit: int = Query(100, ge=1, le=LIMIT_MAX)
+    ) -> dict:
+        index = current()  # antes de embeber: sin índice, 503 sin cargar el modelo
+        if not q.strip():
+            raise HTTPException(422, "la consulta está vacía")
+        vector = await asyncio.to_thread(queries.embed, q.strip())
+        items = await asyncio.to_thread(search, index.catalog, vector, limit)
+        return {"items": [_scored(index.catalog.ids, item) for item in items]}
 
     return api
 

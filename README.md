@@ -14,11 +14,11 @@ docker compose up --build
 
 No requiere pasos manuales: la carga del dataset, la declaración de colas, la limpieza y el entrenamiento inicial se coordinan entre los contenedores.
 
-La aplicación queda en **http://localhost:8080** (el puerto se cambia con `FRONTEND_PORT` en `.env`). Por ahora muestra el catálogo con búsqueda por título (`/api/movies`), la ficha de cada película con sus reseñas (`/api/movies/{id}` y `/api/movies/{id}/reviews`) y, cuando las recomendaciones están listas, lo mejor de cada género arriba del catálogo (`/api/rankings`) y las películas similares de cada una (`/api/movies/{id}/similar`). Arriba a la derecha se elige el usuario (`/api/users`), y desde la ficha se vota con reseña (`POST /api/movies/{id}/reviews`). Con un usuario elegido, la portada suma la fila "Para vos" (`/api/users/{id}/recommendations`) y pone sus géneros primero; a los usuarios nuevos, sin votos, les pregunta qué géneros les gustan (`/api/users/{id}/genres`). Arriba, un aviso mientras se limpian los datos o se preparan las recomendaciones (`/api/status`); en ese rato el catálogo se puede recorrer, pero todavía no se puede votar.
+La aplicación queda en **http://localhost:8080** (el puerto se cambia con `FRONTEND_PORT` en `.env`). Por ahora muestra el catálogo con búsqueda por título (`/api/movies`), la ficha de cada película con sus reseñas (`/api/movies/{id}` y `/api/movies/{id}/reviews`) y, cuando las recomendaciones están listas, lo mejor de cada género arriba del catálogo (`/api/rankings`) y las películas similares de cada una (`/api/movies/{id}/similar`). Arriba a la derecha se elige el usuario (`/api/users`), y desde la ficha se vota con reseña (`POST /api/movies/{id}/reviews`). Con un usuario elegido, la portada suma la fila "Para vos" (`/api/users/{id}/recommendations`) y pone sus géneros primero; a los usuarios nuevos, sin votos, les pregunta qué géneros les gustan (`/api/users/{id}/genres`). Abajo a la derecha, el asistente responde preguntas sobre el catálogo con un LLM (`/api/chat`). Arriba, un aviso mientras se limpian los datos o se preparan las recomendaciones (`/api/status`); en ese rato el catálogo se puede recorrer, pero todavía no se puede votar ni usar el asistente.
 
-- **`.env` es opcional.** Sin él se usan valores de desarrollo. Para cambiarlos, copiar [.env.example](.env.example) a `.env`. La API key del LLM también es opcional: sin ella, las funciones que usan el LLM quedan deshabilitadas.
+- **`.env` es opcional.** Sin él se usan valores de desarrollo. Para cambiarlos, copiar [.env.example](.env.example) a `.env`. La API key del LLM también es opcional: sin ella, las funciones que usan el LLM quedan deshabilitadas (el asistente avisa que no está disponible y la limpieza deja sin rating las reseñas que lo necesitaban).
 - **`topology-init` en `Exited (0)` es lo esperado:** declara las colas de RabbitMQ y termina.
-- `backend` y `recommender` exponen `GET /health` en el puerto 8000, sin publicar en el host. Los workers sin HTTP (`ingest-consumer`, `cleaning-agent`) dejan su estado en un archivo de latido: `docker compose exec ingest-consumer cat /tmp/health.json`. Si un servicio está *unhealthy*, el motivo aparece en `docker inspect --format '{{json .State.Health.Log}}' <contenedor>`.
+- `backend`, `recommender` y `chat` exponen `GET /health` en el puerto 8000, sin publicar en el host. Los workers sin HTTP (`ingest-consumer`, `cleaning-agent`) dejan su estado en un archivo de latido: `docker compose exec ingest-consumer cat /tmp/health.json`. Si un servicio está *unhealthy*, el motivo aparece en `docker inspect --format '{{json .State.Health.Log}}' <contenedor>`.
 - La primera carga del dataset tarda alrededor de un minuto. Para recargarlo desde cero: `docker compose down -v`.
 
 ### Modo desarrollo del frontend
@@ -44,9 +44,10 @@ docker compose up -d --wait && pytest       # todo menos slow, con el sistema le
 pytest -m slow                              # persistencia y reconexión: baja y levanta el sistema (~7 min)
 pytest services/recommender                 # tests unitarios del recommender, aparte (ver abajo)
 pytest services/backend                     # tests unitarios del backend, aparte
+pytest services/chat                        # tests unitarios del chat, aparte
 ```
 
-Los tests del `recommender` corren en una invocación aparte, con su propio `pytest.ini`: él y el `cleaning-agent` tienen un paquete `app`, y en un mismo proceso de pytest solo se puede importar uno.
+Los tests del `recommender`, del `backend` y del `chat` corren cada uno en una invocación aparte, con su propio `pytest.ini`: todos tienen un paquete `app`, igual que el `cleaning-agent`, y en un mismo proceso de pytest solo se puede importar uno.
 
 La arquitectura esperada (redes, puertos, servicios y qué nombres resuelve y alcanza cada uno) está como datos en [tests/architecture/spec.py](tests/architecture/spec.py), y la topología de RabbitMQ en [topology.py](libs/common/dcicflix_common/topology.py).
 
@@ -55,15 +56,16 @@ La arquitectura esperada (redes, puertos, servicios y qué nombres resuelve y al
 | Servicio | Responsabilidad |
 | :--- | :--- |
 | `frontend` | Interfaz web. Solo se comunica con `backend`. |
-| `backend` | Gateway/API: lecturas del catálogo, publicación de interacciones, estado del sistema, auditoría y proxy hacia `recommender`. |
+| `backend` | Gateway/API: lecturas del catálogo, publicación de interacciones, estado del sistema, auditoría y proxy hacia `recommender` y `chat`. |
 | `mongodb` | Base de datos (imagen oficial). Carga el dataset inicial desde `dataset/`. |
 | `rabbitmq` | Message broker (imagen oficial). |
 | `topology-init` | Declara exchanges y colas de RabbitMQ al arrancar y termina. |
 | `ingest-consumer` | Worker sin API HTTP: consume votos y reseñas de la cola y los persiste en MongoDB. |
 | `cleaning-agent` | Diagnostica y sanea el dataset, registra la auditoría y emite la señal de datos limpios. |
 | `recommender` | Entrena o indexa al recibir la señal y sirve recomendaciones desde estructuras en memoria. |
+| `chat` | Asistente: responde preguntas sobre el catálogo con un LLM, que consulta la base con herramientas de búsqueda. |
 
-Tecnologías: los servicios propios del lado servidor están en Python 3.12 (FastAPI para `backend` y `recommender`) y comparten un helper en [libs/common](libs/common). El `frontend` usa React + TypeScript (Vite), servido por nginx.
+Tecnologías: los servicios propios del lado servidor están en Python 3.12 (FastAPI para `backend`, `recommender` y `chat`) y comparten un helper en [libs/common](libs/common). El `frontend` usa React + TypeScript (Vite), servido por nginx.
 
 El `backend` concentra varias responsabilidades de lectura a propósito: actúa como único punto de entrada para el `frontend`, lo que simplifica el aislamiento de redes.
 
@@ -77,29 +79,33 @@ El `backend` concentra varias responsabilidades de lectura a propósito: actúa 
       └─────┬─────┘
             │                         public-net
       ┌─────▼─────┐
-      │  backend  │──────────▶ API del LLM (traducción, chat)
+      │  backend  │
       └─────┬─────┘
- ───────────┼──────────────────────── internal-net (sin salida a internet)
+ ───────────┼──────────────────────────────────────────────────────────────────── internal-net (sin salida a internet)
             │
-   ┌────────┼──────────┬──────────────┬───────────────┐
-   │        │          │              │               │
-┌──▼────┐ ┌─▼──────┐ ┌─▼───────────┐ ┌▼────────────┐ ┌▼─────────────┐
-│mongodb│ │rabbitmq│ │ recommender │ │ingest-      │ │cleaning-agent│──▶ API del LLM
-│       │ │        │ │             │ │consumer     │ │              │   (egress-net)
-└───────┘ └────────┘ └─────────────┘ └─────────────┘ └──────────────┘
+   ┌────────┼──────────┬──────────────┬───────────────┬────────────────┐
+   │        │          │              │               │                │
+┌──▼────┐ ┌─▼──────┐ ┌─▼───────────┐ ┌▼────────────┐ ┌▼─────────────┐ ┌▼─────┐
+│mongodb│ │rabbitmq│ │ recommender │ │ingest-      │ │cleaning-agent│ │ chat │
+│       │ │        │ │             │ │consumer     │ │              │ │      │
+└───────┘ └────────┘ └─────────────┘ └─────────────┘ └───────┬──────┘ └──┬───┘
+                                                             │           │
+                                                             └─────┬─────┘  egress-net
+                                                                   ▼
+                                                         API del LLM (Gemini)
 ```
 
 | Red | Servicios | Propósito |
 | :--- | :--- | :--- |
 | `public-net` | `frontend`, `backend` | Única vía del `frontend` hacia el sistema. |
-| `internal-net` (`internal: true`) | `backend`, `mongodb`, `rabbitmq`, `recommender`, `ingest-consumer`, `cleaning-agent` | Datos y mensajería, sin salida a internet. |
-| `egress-net` | `cleaning-agent` | Salida del agente hacia la API del LLM. |
+| `internal-net` (`internal: true`) | `backend`, `mongodb`, `rabbitmq`, `recommender`, `ingest-consumer`, `cleaning-agent`, `chat` | Datos y mensajería, sin salida a internet. |
+| `egress-net` | `cleaning-agent`, `chat` | Salida hacia la API del LLM. |
 
 Justificación:
 
-- **El `frontend` no comparte ninguna red con `mongodb`**, por lo que no puede conectarse ni resolver su nombre de host. Tampoco alcanza a `rabbitmq` ni a `recommender`.
+- **El `frontend` no comparte ninguna red con `mongodb`**, por lo que no puede conectarse ni resolver su nombre de host. Tampoco alcanza a `rabbitmq`, a `recommender` ni a `chat`.
 - **`internal-net` no tiene salida a internet.** `mongodb` y `rabbitmq` quedan inaccesibles desde afuera y sin capacidad de iniciar conexiones externas.
-- **`egress-net` existe porque el LLM se consume por API externa.** El `backend` sale por `public-net`; el `cleaning-agent` necesita una red propia con salida.
+- **`egress-net` existe porque el LLM se consume por API externa.** El `cleaning-agent` y el `chat` necesitan salida a internet, y `internal-net` no la tiene. No están en `public-net` para que el `frontend` no los alcance: al `chat` le llega a través del `backend`.
 - **Solo se publica el puerto del `frontend`.** Este reenvía `/api` al `backend`, que no queda expuesto al host.
 
 ## Comunicación entre servicios
@@ -110,6 +116,10 @@ Justificación:
 | `backend` | `mongodb` | Lectura; escribe solo `users` | Catálogo, reseñas, auditoría, marca de limpieza, usuarios |
 | `backend` | `rabbitmq` | Publica | Votos y reseñas |
 | `backend` | `recommender` | HTTP | Recomendaciones y `/health` |
+| `backend` | `chat` | HTTP | Mensajes del asistente y `/health` |
+| `chat` | `mongodb` | Lectura | Películas, reseñas y usuarios para las herramientas |
+| `chat` | `recommender` | HTTP | Búsqueda por trama (`/search`) y similares |
+| `chat`, `cleaning-agent` | API del LLM | HTTPS (`egress-net`) | Gemini: el asistente y el rating de las reseñas |
 | `ingest-consumer` | `rabbitmq`, `mongodb` | Consume, escribe | Persistencia de interacciones |
 | `cleaning-agent` | `mongodb` | Lectura y escritura | Limpieza, auditoría, marca de limpieza |
 | `cleaning-agent` | `rabbitmq` | Publica | Evento `data.cleaned` |
@@ -118,7 +128,7 @@ Justificación:
 Criterio para elegir el mecanismo:
 
 - **RabbitMQ** para trabajo o avisos que no se pueden perder: guardar un voto, anunciar que los datos están limpios.
-- **HTTP** para consultas que necesitan respuesta inmediata: catálogo, recomendaciones (objetivo < 100 ms), estado y salud.
+- **HTTP** para consultas que necesitan respuesta inmediata: catálogo, recomendaciones (objetivo < 100 ms), estado, salud y el asistente (alguien espera la respuesta en pantalla).
 
 ### Mensajería
 
@@ -329,6 +339,22 @@ El `backend` expone:
 
 Igual que los votos, responden `409` si el estado no es `ready` y `503` si el `recommender` no responde; en los dos casos el `frontend` vuelve a consultar `/status`. Los que reciben un usuario responden `404` si no existe y `503` mientras se cargan los usuarios.
 
+### Chat
+
+El asistente es un panel flotante, abajo a la derecha en todas las pantallas. Responde preguntas sobre el catálogo: por título, director o actor, por de qué tratan, qué opinan los usuarios, o qué ver. Las películas que nombra aparecen como tarjetas con link a la ficha. Si hay un usuario elegido, recomienda según sus votos.
+
+1. El `frontend` manda la conversación entera: el historial vive en el navegador (`sessionStorage`).
+2. El `backend` comprueba el usuario y le pasa al `chat` sus ids de "Para vos".
+3. El `chat` le da al LLM herramientas para consultar la base, en vez del catálogo entero: búsqueda con filtros, búsqueda por trama (`GET /search` del `recommender`, con los mismos embeddings de las recomendaciones), la ficha con reseñas, similares y el perfil del usuario. El LLM decide qué buscar, hasta 5 vueltas, y responde con el texto y los ids de las películas que nombra.
+4. El `chat` descarta los ids que no devolvió ninguna herramienta, y el `backend` arma las tarjetas.
+
+El `backend` expone:
+
+- `POST /chat` (en el `frontend`, `/api/chat`) con `{mensajes: [{rol, texto, peliculas?}], user_id?}`: `200 {texto, peliculas: [tarjeta]}`. `409` si el estado no es `ready`, `404` si el usuario no existe, `422` si el pedido no tiene la forma esperada (el detalle lo da el `chat`) y `503` si el `chat`, el LLM o Mongo no responden, o si no hay API key.
+- `GET /chat/status`: `{available, reason}`, para que el panel sepa si se puede escribir. `reason` es `cleaning`, `indexing`, `unavailable` (el `chat` no responde) o `no-llm` (falta `LLM_API_KEY`).
+
+Los modelos de Gemini se prueban en orden y se cambian con `CHAT_LLM_MODELS`, aparte de los de la limpieza. Una respuesta tarda de 1 a 6 s. Cómo funciona, las decisiones, las mediciones y los límites están en [docs/chat.md](docs/chat.md).
+
 ## Limpieza de datos
 
 El `cleaning-agent` limpia el dataset una sola vez, en el primer arranque. El detalle de cada anomalía, sus números y el contrato del esquema limpio están en [analysis/ANOMALIAS.md](analysis/ANOMALIAS.md).
@@ -441,4 +467,4 @@ Decisiones abiertas:
 
 Secciones a completar con la implementación:
 
-- Integraciones con LLM en la interfaz (traducción, chat).
+- Integraciones con LLM en la interfaz: falta la traducción. El chat está hecho ([docs/chat.md](docs/chat.md)).

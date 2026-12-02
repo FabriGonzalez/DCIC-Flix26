@@ -40,3 +40,21 @@ def test_modelos_del_llm_por_defecto(monkeypatch, value):
 def test_modelos_del_llm_en_orden_y_sin_espacios(monkeypatch):
     monkeypatch.setenv("LLM_MODELS", " modelo-a ,modelo-b")
     assert config.llm_models() == ["modelo-a", "modelo-b"]
+
+
+@pytest.mark.parametrize("value", ["", " , "])
+def test_modelos_del_chat_por_defecto(monkeypatch, value):
+    monkeypatch.setenv("CHAT_LLM_MODELS", value)
+    assert config.chat_llm_models() == list(config.DEFAULT_CHAT_LLM_MODELS)
+
+
+def test_modelos_del_chat_aparte_de_los_de_la_limpieza(monkeypatch):
+    monkeypatch.setenv("LLM_MODELS", "de-la-limpieza")
+    monkeypatch.setenv("CHAT_LLM_MODELS", "chat-a, chat-b")
+    assert config.chat_llm_models() == ["chat-a", "chat-b"]
+    assert config.llm_models() == ["de-la-limpieza"]
+
+
+def test_url_del_chat_sin_barra_final(monkeypatch):
+    monkeypatch.setenv("CHAT_URL", "http://chat:8000/")
+    assert config.chat_url() == "http://chat:8000"
