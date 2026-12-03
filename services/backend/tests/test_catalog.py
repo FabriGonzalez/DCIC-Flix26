@@ -91,16 +91,20 @@ def test_query_non_ascii_becomes_e_grave():
     assert catalog.title_filter("Amélie")["title"]["$regex"] == "Amèlie"
 
 
+def test_blank_genre_has_no_filter():
+    assert catalog.genre_filter("") == {}
+
+
 # --- Contra Mongo -----------------------------------------------------------------------
 
 
-def run_list(mongo_uri: str, query: str = "", page: int = 1) -> dict:
+def run_list(mongo_uri: str, query: str = "", page: int = 1, genre: str = "") -> dict:
     from pymongo import AsyncMongoClient
 
     async def go():
         client = AsyncMongoClient(mongo_uri)
         try:
-            return await catalog.list_movies(client, query, page)
+            return await catalog.list_movies(client, query, page, genre)
         finally:
             await client.close()
 
@@ -174,3 +178,28 @@ def test_search_is_case_insensitive_and_finds_lost_characters(mongo_uri):
     assert [m["title"] for m in run_list(mongo_uri, "godf")["items"]] == ["The Godfather"]
     assert [m["title"] for m in run_list(mongo_uri, "amélie")["items"]] == ["Amèlie"]
     assert run_list(mongo_uri, "godz")["total"] == 0
+
+
+@pytest.mark.mongo
+def test_genre_filter_matches_lists_only_not_raw_text(mongo_uri):
+    insert(mongo_uri, [
+        movie("Drama limpia", 10, genres=["Crime", "Drama"]),
+        movie("Comedia", 20, genres=["Comedy"]),
+        movie("Drama cruda", 30, genres="Drama"),  # durante la limpieza: texto, la tarjeta no lo muestra
+        movie("Drama borrada", 40, genres=["Drama"], deleted=True),
+    ])
+    result = run_list(mongo_uri, genre="Drama")
+    assert [m["title"] for m in result["items"]] == ["Drama limpia"]
+    assert result["total"] == 1
+
+
+@pytest.mark.mongo
+def test_genre_combines_with_search(mongo_uri):
+    insert(mongo_uri, [
+        movie("The Matrix", 10, genres=["Action", "Sci-Fi"]),
+        movie("The Matrix Musical", 20, genres=["Musical"]),
+        movie("Alien", 30, genres=["Sci-Fi"]),
+    ])
+    result = run_list(mongo_uri, "matrix", genre="Sci-Fi")
+    assert [m["title"] for m in result["items"]] == ["The Matrix"]
+    assert result["total"] == 1

@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
 import { genreLabel } from "./genres";
@@ -21,6 +21,7 @@ import { Poster } from "./Poster";
 import { fetchSimilar, type SimilarResult } from "./similar";
 import { isReady, useRetryOnReconnect, useSystemStatus } from "./status";
 import { useUser } from "./user";
+import { initials } from "./users";
 import { VoteForm } from "./VoteForm";
 
 const ratingFormat = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -98,12 +99,17 @@ function formatRuntime(minutes: number): string {
   return hours === 0 ? `${rest} min` : rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
 
-function Detail({ movie }: { movie: MovieDetail }) {
-  const title = movie.title ?? "Sin título";
+/** "Serie · 2010 · 2 h 28 min · PG-13", con lo que se sepa. También la usa la destacada de la portada. */
+export function movieFacts(movie: MovieDetail): string {
   // En las series la duración a veces es un episodio y a veces el total: no se muestra.
   const isSeries = movie.type === "series";
   const runtime = !isSeries && movie.runtime !== null && formatRuntime(movie.runtime);
-  const facts = [isSeries && "Serie", movie.year, runtime, movie.rated].filter(Boolean).join(" · ");
+  return [isSeries && "Serie", movie.year, runtime, movie.rated].filter(Boolean).join(" · ");
+}
+
+function Detail({ movie }: { movie: MovieDetail }) {
+  const title = movie.title ?? "Sin título";
+  const facts = movieFacts(movie);
   const people: [string, string[]][] = [
     ["Dirección", movie.directors],
     ["Elenco", movie.cast],
@@ -117,7 +123,7 @@ function Detail({ movie }: { movie: MovieDetail }) {
             Va en una variable de CSS porque la imagen la pinta un ::before (ver styles.css). */}
         {movie.poster && (
           <div
-            className="detail-backdrop"
+            className="backdrop"
             style={{ "--backdrop": `url("${movie.poster}")` } as CSSProperties}
             aria-hidden="true"
           />
@@ -129,22 +135,24 @@ function Detail({ movie }: { movie: MovieDetail }) {
           </div>
           <div>
             <h1 className="detail-title">{title}</h1>
-            {facts && <p className="muted">{facts}</p>}
-            {movie.genres.length > 0 && (
-              <ul className="chips">
-                {movie.genres.map((genre) => (
-                  <li key={genre}>{genreLabel(genre)}</li>
-                ))}
-              </ul>
-            )}
-            {movie.imdbRating !== null && (
-              <p>
-                <strong>★ {ratingFormat.format(movie.imdbRating)}</strong>
-                <span className="muted">
-                  {" "}en IMDb{movie.imdbVotes !== null && ` · ${countFormat.format(movie.imdbVotes)} votos`}
-                </span>
-              </p>
-            )}
+            {facts && <p className="detail-facts">{facts}</p>}
+            <div className="detail-rating">
+              {movie.imdbRating !== null && (
+                <p>
+                  <strong className="rating-big">★ {ratingFormat.format(movie.imdbRating)}</strong>
+                  <span className="muted">
+                    {" "}en IMDb{movie.imdbVotes !== null && ` · ${countFormat.format(movie.imdbVotes)} votos`}
+                  </span>
+                </p>
+              )}
+              {movie.genres.length > 0 && (
+                <ul className="chips">
+                  {movie.genres.map((genre) => (
+                    <li key={genre}>{genreLabel(genre)}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
             <p className="plot">{movie.plot ?? <span className="muted">Sin sinopsis.</span>}</p>
             <dl className="facts">
               {people
@@ -206,11 +214,22 @@ function VoteAndReviews({ movieId }: { movieId: string }) {
   const own = shown?.own ?? null;
   const previous = pending ?? (own && { rating: own.rating, comment: own.comment ?? "" });
 
+  // "Votar" en la destacada de la portada lleva a /movies/{id}#votar. El router no baja solo hasta
+  // el ancla, y el formulario aparece recién con las reseñas: se baja una vez, cuando llegan.
+  const { hash } = useLocation();
+  const columns = useRef<HTMLDivElement>(null);
+  const scrolled = useRef(false);
+  useEffect(() => {
+    if (hash !== "#votar" || result.kind === "loading" || scrolled.current) return;
+    scrolled.current = true;
+    columns.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [hash, result.kind]);
+
   return (
-    <>
+    <div className="detail-columns" id="votar" ref={columns}>
       <VoteForm movieId={movieId} previous={previous} loading={result.kind === "loading"} />
       <Reviews result={result} shown={shown} onRetry={() => setAttempt((n) => n + 1)} />
-    </>
+    </div>
   );
 }
 
@@ -331,24 +350,29 @@ function ReviewItem({ review }: { review: ShownReview }) {
   const date = formatDate(review);
   return (
     <article className={review.own ? "review own" : "review"}>
-      <header>
-        <strong>
-          {review.userName ?? "Usuario sin nombre"}
-          {review.own && <span className="muted"> (vos)</span>}
-        </strong>
-        {review.rating !== null ? (
-          <span className="stars" aria-label={`${review.rating} de 5 estrellas`}>
-            {"★".repeat(review.rating)}
-            {"☆".repeat(5 - review.rating)}
-          </span>
-        ) : (
-          <span className="muted">Sin puntaje</span>
-        )}
-        {/* Enviada: aceptada, pero todavía no apareció en una lectura (S4). */}
-        {review.sent ? <span className="tag">Enviada</span> : date && <span className="muted">{date}</span>}
-      </header>
-      {/* Sin comentario (oculto por basura, B7/B8): quedan el nombre, las estrellas y la fecha. */}
-      {review.comment && <p>{review.comment}</p>}
+      <span className="avatar" aria-hidden="true">
+        {initials(review.userName)}
+      </span>
+      <div className="review-body">
+        <header>
+          <strong>
+            {review.userName ?? "Usuario sin nombre"}
+            {review.own && <span className="muted"> (vos)</span>}
+          </strong>
+          {review.rating !== null ? (
+            <span className="stars" aria-label={`${review.rating} de 5 estrellas`}>
+              {"★".repeat(review.rating)}
+              {"☆".repeat(5 - review.rating)}
+            </span>
+          ) : (
+            <span className="muted">Sin puntaje</span>
+          )}
+          {/* Enviada: aceptada, pero todavía no apareció en una lectura (S4). */}
+          {review.sent ? <span className="tag">Enviada</span> : date && <span className="muted">{date}</span>}
+        </header>
+        {/* Sin comentario (oculto por basura, B7/B8): quedan el nombre, las estrellas y la fecha. */}
+        {review.comment && <p>{review.comment}</p>}
+      </div>
     </article>
   );
 }

@@ -21,8 +21,9 @@ export interface CatalogPage {
 
 export type CatalogResult = { kind: "loading" } | Fetched<CatalogPage>;
 
-export function fetchMovies(query: string, page: number, signal: AbortSignal): Promise<CatalogResult> {
+export function fetchMovies(query: string, genre: string, page: number, signal: AbortSignal): Promise<CatalogResult> {
   const params = new URLSearchParams({ page: String(page) });
   if (query.trim()) params.set("q", query.trim());
+  if (genre) params.set("genre", genre);
   return getJson<CatalogPage>(`/api/movies?${params}`, signal);
 }
