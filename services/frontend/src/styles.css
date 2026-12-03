@@ -174,8 +174,39 @@ button.more {
   font-size: 1.35rem;
 }
 
-.catalog > .section-title:first-child {
+.catalog > .section-title:first-child,
+.catalog > .catalog-heading:first-child .section-title {
   margin-top: 0.5rem;
+}
+
+/* Título del catálogo y, a la derecha, el filtro por género. */
+.catalog-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.genre-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted);
+}
+
+.genre-filter select {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.35rem 0.75rem;
+}
+
+.genre-filter select:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .empty {

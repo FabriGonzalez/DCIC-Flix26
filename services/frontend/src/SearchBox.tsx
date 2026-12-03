@@ -13,6 +13,8 @@ export function SearchBox() {
   const onCatalog = useLocation().pathname === "/";
   const [params] = useSearchParams();
   const query = onCatalog ? (params.get("q") ?? "") : "";
+  // Al buscar desde el catálogo se conserva el género elegido; desde una ficha no hay.
+  const genre = onCatalog ? (params.get("genre") ?? "") : "";
   const [text, setText] = useState(query);
 
   // Si la URL cambia desde afuera (atrás/adelante, abrir una ficha), el cuadro la acompaña.
@@ -21,13 +23,16 @@ export function SearchBox() {
   useEffect(() => {
     if (text === query) return; // sin esto, al entrar con ?page=3 se volvería a la página 1
     const timer = setTimeout(() => {
-      const target = text ? `/?${new URLSearchParams({ q: text })}` : "/";
+      const next = new URLSearchParams();
+      if (text) next.set("q", text);
+      if (genre) next.set("genre", genre);
+      const target = next.toString() ? `/?${next}` : "/";
       // En el catálogo, replace: cada búsqueda no deja una entrada en el historial.
       // Desde una ficha, push: "atrás" vuelve a la ficha.
       navigate(target, { replace: onCatalog });
     }, SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [text, query, onCatalog, navigate]);
+  }, [text, query, genre, onCatalog, navigate]);
 
   return (
     <input

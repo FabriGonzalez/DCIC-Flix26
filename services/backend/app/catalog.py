@@ -62,10 +62,24 @@ def title_filter(query: str) -> dict:
     return {} if condition is None else {"title": condition}
 
 
-def pipeline(query: str, page: int) -> list[dict]:
+def genre_filter(genre: str) -> dict:
+    """Filtro por género, con el nombre exacto del dataset ("Sci-Fi").
+
+    $elemMatch y no {"genres": genre}: este último también encuentra los crudos con el
+    género como texto ("Drama"), que to_card devuelve sin géneros. Así, durante la limpieza
+    solo aparecen las ya limpias, coherente con lo que muestra la tarjeta.
+    """
+    return {"genres": {"$elemMatch": {"$eq": genre}}} if genre else {}
+
+
+def match(query: str, genre: str) -> dict:
+    return {**ACTIVE, **title_filter(query), **genre_filter(genre)}
+
+
+def pipeline(query: str, page: int, genre: str = "") -> list[dict]:
     """La página `page` (desde 1) del catálogo, de más a menos votada en IMDb."""
     return [
-        {"$match": {**ACTIVE, **title_filter(query)}},
+        {"$match": match(query, genre)},
         {"$project": CARD_FIELDS},
         # Ordenar directo por imdb.votes pondría primero los votos en texto del crudo
         # ("1,208"): en Mongo los strings van después de los números, y en orden
@@ -78,11 +92,11 @@ def pipeline(query: str, page: int) -> list[dict]:
     ]
 
 
-async def list_movies(mongo: AsyncMongoClient, query: str, page: int) -> dict:
+async def list_movies(mongo: AsyncMongoClient, query: str, page: int, genre: str = "") -> dict:
     """Lanza PyMongoError si Mongo no responde."""
     collection = mongo.get_default_database()[COLLECTION]
-    total = await collection.count_documents({**ACTIVE, **title_filter(query)})
-    cursor = await collection.aggregate(pipeline(query, page))
+    total = await collection.count_documents(match(query, genre))
+    cursor = await collection.aggregate(pipeline(query, page, genre))
     documents = await cursor.to_list()
     return {
         "items": [to_card(d) for d in documents],

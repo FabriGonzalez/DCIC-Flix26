@@ -29,6 +29,9 @@ const LABELS: Record<string, string> = {
   Western: "Western",
 };
 
+/** Los géneros del dataset, ordenados por cómo se muestran (para el filtro del catálogo). */
+export const GENRES = Object.keys(LABELS).sort((a, b) => LABELS[a].localeCompare(LABELS[b], "es"));
+
 /** Un género desconocido se muestra tal cual: mejor en inglés que vacío. */
 export function genreLabel(genre: string): string {
   return LABELS[genre] ?? genre;

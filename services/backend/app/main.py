@@ -105,9 +105,10 @@ def create_app(on_fatal) -> FastAPI:
         response: Response,
         q: str = Query("", max_length=100),
         page: int = Query(1, ge=1, le=10_000),
+        genre: str = Query("", max_length=50),
     ) -> dict:
         try:
-            return await catalog.list_movies(data.mongo, q, page)
+            return await catalog.list_movies(data.mongo, q, page, genre)
         except PyMongoError:
             response.status_code = 503
             return {"detail": "no se pudo leer el catálogo"}

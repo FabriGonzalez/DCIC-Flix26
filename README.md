@@ -14,7 +14,7 @@ docker compose up --build
 
 No requiere pasos manuales: la carga del dataset, la declaración de colas, la limpieza y el entrenamiento inicial se coordinan entre los contenedores.
 
-La aplicación queda en **http://localhost:8080** (el puerto se cambia con `FRONTEND_PORT` en `.env`). Por ahora muestra el catálogo con búsqueda por título (`/api/movies`), la ficha de cada película con sus reseñas (`/api/movies/{id}` y `/api/movies/{id}/reviews`) y, cuando las recomendaciones están listas, lo mejor de cada género arriba del catálogo (`/api/rankings`) y las películas similares de cada una (`/api/movies/{id}/similar`). Arriba a la derecha se elige el usuario (`/api/users`), y desde la ficha se vota con reseña (`POST /api/movies/{id}/reviews`). Con un usuario elegido, la portada suma la fila "Para vos" (`/api/users/{id}/recommendations`) y pone sus géneros primero; a los usuarios nuevos, sin votos, les pregunta qué géneros les gustan (`/api/users/{id}/genres`). Abajo a la derecha, el asistente responde preguntas sobre el catálogo con un LLM (`/api/chat`). Arriba, un aviso mientras se limpian los datos o se preparan las recomendaciones (`/api/status`); en ese rato el catálogo se puede recorrer, pero todavía no se puede votar ni usar el asistente.
+La aplicación queda en **http://localhost:8080** (el puerto se cambia con `FRONTEND_PORT` en `.env`). Por ahora muestra el catálogo con búsqueda por título y filtro por género (`/api/movies`), la ficha de cada película con sus reseñas (`/api/movies/{id}` y `/api/movies/{id}/reviews`) y, cuando las recomendaciones están listas, lo mejor de cada género arriba del catálogo (`/api/rankings`) y las películas similares de cada una (`/api/movies/{id}/similar`). Arriba a la derecha se elige el usuario (`/api/users`), y desde la ficha se vota con reseña (`POST /api/movies/{id}/reviews`). Con un usuario elegido, la portada suma la fila "Para vos" (`/api/users/{id}/recommendations`) y pone sus géneros primero; a los usuarios nuevos, sin votos, les pregunta qué géneros les gustan (`/api/users/{id}/genres`). Abajo a la derecha, el asistente responde preguntas sobre el catálogo con un LLM (`/api/chat`). Arriba, un aviso mientras se limpian los datos o se preparan las recomendaciones (`/api/status`); en ese rato el catálogo se puede recorrer, pero todavía no se puede votar ni usar el asistente.
 
 - **`.env` con la API key del LLM:** se entrega aparte. Se pega en la raíz del repositorio, junto a `docker-compose.yml`, y con eso `docker compose up --build` levanta la aplicación completa. Sin `.env` también levanta, con los valores de desarrollo, pero sin las funciones que usan el LLM: el asistente avisa que no está disponible y la limpieza deja sin rating las reseñas que lo necesitaban. Para cambiar otros valores, ver [.env.example](.env.example).
 - **`topology-init` en `Exited (0)` es lo esperado:** declara las colas de RabbitMQ y termina.
@@ -182,15 +182,16 @@ La consigna pide que el catálogo se pueda recorrer en todo momento, también mi
 - Se filtra con `deleted != true` y no con `deleted: false`: los documentos crudos todavía no tienen el campo.
 - Se ordena de más a menos votada en IMDb. Los votos que no son número (en el crudo, `"1,208"`) cuentan como desconocidos y van al final: si no, Mongo los ordenaría primero. El `_id` desempata, para que ninguna película se repita o falte entre páginas.
 - La búsqueda reemplaza los caracteres no ASCII de la consulta por `è`, como hizo la fuente con los títulos (A13): "Amélie" encuentra "Amèlie".
+- El filtro por género busca el nombre exacto del dataset (`Sci-Fi`) solo dentro de listas: durante la limpieza, los géneros todavía en texto no se reconocen (la tarjeta tampoco los muestra), así que aparecen solo las películas ya limpias y el resultado se completa al terminar.
 - Las carátulas que no cargan (≈12 %) se reemplazan en el `frontend` por una genérica con el título.
 
 `GET /movies` (en el `frontend`, `/api/movies`):
 
-- Parámetros: `q` (texto del título, hasta 100 caracteres; opcional) y `page` (desde 1). Fuera de rango: 422.
+- Parámetros: `q` (texto del título, hasta 100 caracteres; opcional), `genre` (un género, hasta 50 caracteres; opcional, se combina con `q`) y `page` (desde 1). Fuera de rango: 422.
 - `200 {"items": [{"id", "title", "year", "poster", "genres", "imdbRating"}], "page", "pageSize": 24, "total"}`. Una página más allá del final trae `items` vacío.
 - `503 {"detail": "..."}` si Mongo no responde.
 
-La búsqueda y la página viven en la URL del `frontend` (`/?q=…&page=3`): al volver de una ficha, el catálogo queda donde estaba.
+La búsqueda, el género y la página viven en la URL del `frontend` (`/?q=…&genre=Drama&page=3`): al volver de una ficha, el catálogo queda donde estaba.
 
 ### Ficha
 
