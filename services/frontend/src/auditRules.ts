@@ -37,6 +37,7 @@ const RULES: Record<string, RuleText> = {
   "reviews:B13": { name: "Voto duplicado descartado", description: "Mismo usuario y película: gana el voto válido más reciente." },
   "reviews:B14": { name: "Rating en texto", description: "'4' → 4." },
   "reviews:B15": { name: "Rating inferido por el LLM", description: "Gemini lo infiere del comentario, con justificación." },
+  "reviews:B16": { name: "Rating copiado de reseñas iguales", description: "Otras reseñas con el mismo texto tienen todas el mismo rating." },
   "reviews:G2": { name: "Reseña reasignada", description: "Apuntaba a una copia duplicada: pasa a la película ganadora." },
 };
 

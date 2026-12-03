@@ -38,7 +38,7 @@ Define **qué** tiene que corregir el `cleaning-agent`, **en qué orden** y **c�
 | :-- | :-- | :-- | --: | :-- | :-- | :-- |
 | B4 | `user_id` | Vacío o `usr_0000` (anónimas) | 459 | Soft delete | decidida | 3.6 |
 | B11 | `movie_id` | Apunta a una película inexistente | 350 | Soft delete | decidida | 3.3 |
-| B5, B6, B14, B15 | `rating` | Fuera de 1–5, `null`, texto | 1.211 + 928 + 873 | Texto → número; inválidos → regex "N stars" → LLM (B15) | decidida | 3.5, 3.7, 5.3 |
+| B5, B6, B14, B15, B16 | `rating` | Fuera de 1–5, `null`, texto | 1.211 + 928 + 873 | Texto → número; inválidos → regex "N stars" → copia de reseñas con el mismo texto (B16) → LLM (B15) | decidida | 3.5, 3.7, 5.3 |
 | B7, B8 | `comment` | Basura o sin contenido | 1.583 | Ocultar el comentario; el voto se queda | decidida | 3.1 |
 | B12 | — | Sin rating válido ni comentario útil | 0 | Soft delete | decidida | 5.3 |
 | B2, B9, B10 | `date` | Formatos mezclados, `yesterday`, `circa`, futuras | 910 + 30 | Normalizar; lo imposible → `null` | decidida | 3.2 |
@@ -161,7 +161,7 @@ Se guarda como `Date`. Viene como texto en 2 formatos, y comparar texto puede or
 
 - **Texto → número (B14):** 873 ratings como `'4'`.
 - **Fuera de 1–5 → `null` (B5):** 1.211 reseñas con 10, 100, 999, -1, 0 o 6. No son otra escala: las reseñas con `10` dicen "4 stars" en el texto. Es ruido.
-- **Recuperación:** de las 2.139 reseñas que quedan sin rating válido, 245 se recuperan con una regex que busca "N stars" en el texto (B6; coincide con el rating real en el 99,6 % de los casos válidos). Las 1.894 restantes tienen un comentario útil y el rating se infiere con el **LLM** (B15; ver sección 7, "LLM con Gemini").
+- **Recuperación:** de las 2.139 reseñas que quedan sin rating válido, 245 se recuperan con una regex que busca "N stars" en el texto (B6; coincide con el rating real en el 99,6 % de los casos válidos). Las 1.894 restantes tienen un comentario útil (1.884 siguen activas después de los soft delete). De esas, 1.879 tienen exactamente el mismo texto que reseñas con rating y lo copian (B16); a las 5 que quedan se lo infiere el **LLM** (B15). Ver sección 7, "LLM con Gemini" y "Rating copiado de reseñas con el mismo texto".
 
 ### B7, B8 · Comentarios basura
 
@@ -251,7 +251,7 @@ Lo que cualquier servicio puede asumir sobre la base después de la limpieza.
 
 | Campo | Tipo | Garantía |
 | :-- | :-- | :-- |
-| `rating` | `int` 1–5, o `null` | Puede venir del texto (regex o LLM); el origen queda en la auditoría. `null` solo en reseñas activas cuyo rating no recuperó la regex y tampoco el LLM: sin `LLM_API_KEY` (1.884), si el modelo responde que el texto no alcanza, o si se agotó la cuota de todos los modelos. |
+| `rating` | `int` 1–5, o `null` | Puede venir del texto (regex), de reseñas con el mismo texto (B16) o del LLM; el origen queda en la auditoría. `null` solo en reseñas activas cuyo rating no recuperó ninguna de las tres: sin `LLM_API_KEY` (5; eran 1.884 antes de B16), si el modelo responde que el texto no alcanza, o si se agotó la cuota de todos los modelos. |
 | `date` | `Date` o `null` | `null` si la fecha original era imposible o desconocida. |
 | `datePrecision` | `"day"`, `"year"` o `null` | `"year"` para las `circa`: el frontend muestra solo el año. `null` si y solo si `date` es `null`. |
 | `deleted` | `bool` | `true` si la reseña se descartó. |
@@ -317,6 +317,17 @@ Decisiones que el análisis no definía y aparecieron al escribir el código. La
 - **Si se agota la cuota de todos los modelos, la limpieza termina igual:** lo respondido hasta ese momento se aplica y el resto queda en `null`. Se eligió no esperar la cuota del día siguiente porque eso dejaría el sistema entero sin arrancar durante horas. La marca `done` y `data.cleaned` salen con la inferencia terminada (o cortada).
 - **Caché (`llmCache`):** cada lote respondido se guarda antes de pedir el siguiente. Si el agente se cae y repite la limpieza, solo pide lo que falta. Una respuesta guardada vale solo si coinciden la reseña, el hash del comentario y la versión del prompt: cambiar el prompt obliga a volver a preguntar.
 
+### Rating copiado de reseñas con el mismo texto, B16 (2026-12-01)
+
+- **Hallazgo:** los comentarios del dataset salen de plantillas. Las 1.884 reseñas que iban al LLM tienen solo 744 textos distintos, y casi todos aparecen, idénticos letra por letra, en reseñas que **sí** tienen rating. Entre las reseñas con rating, un mismo texto tiene el mismo rating en todas sus copias en 1.421 de 1.439 textos repetidos. Las 18 excepciones empiezan todas con "Update: Changed my mind after rewatching", que justamente dice que la persona cambió de opinión.
+- **Regla B16:** a una reseña que necesita el LLM (activa, sin rating después de B5, B6 y B14, con comentario útil) se le copia el rating de las reseñas con **exactamente** el mismo comentario, si todas dicen lo mismo. Si no coinciden, o si no hay ninguna, sigue al LLM (B15).
+- **Fuentes:** solo reseñas activas, con el comentario visible y con un rating que ya era válido antes de B16 (del dataset o de B5, B6, B14). Un rating copiado no sirve de fuente para otro: no hay copias en cadena. Alcanza con una sola copia (2 reseñas dependen de eso), porque el control muestra que el texto determina el rating.
+- **Resultado sobre el dataset:** 1.879 reseñas reciben su rating por B16 (cada una tiene entre 1 y más de 50 copias). Al LLM le quedan **5** reseñas, con 4 textos distintos.
+- **Por qué antes del LLM:** es el criterio general de este documento (código determinista antes que un LLM). Además no adivina: usa un dato que ya está en el dataset. Es instantáneo, no depende de la key ni de la cuota, y es más fácil de auditar.
+- **Auditoría:** cada copia es un cambio `rating: null → N` con regla `B16` y en `note` cuántas reseñas respaldan el valor (`"copiado de 6 reseñas con el mismo texto"`).
+- **Se descartó unificar los textos repetidos en el paso del LLM** (preguntarle una vez por texto y repartir el rating): con 5 reseñas y 4 textos, ahorraría una sola consulta.
+- **Consecuencia en `/audit`:** la métrica "Notas imputadas por el LLM" pasa de ≈1.884 a 5 (o 0 sin key). B16 aparece aparte, con su propio nombre, en la tabla de reglas.
+
 ## 8. Pendientes
 
 ### Para el grupo
@@ -324,7 +335,7 @@ Decisiones que el análisis no definía y aparecieron al escribir el código. La
 1. **¿Qué campos de `movies` usan la ficha y el recomendador?** Define cuánto invertir en cada campo. Por ejemplo, `tomatoes` (A26, A27) hoy no se corrige porque no se sabe si se usa.
 2. ~~**`mergedInto` en las copias fusionadas.**~~ Resuelto (2026-11-20): se incluye en el contrato (sección 7).
 3. **Promedio de estrellas vs. contador de reseñas (A16):** el promedio incluye los votos de reseñas con comentario oculto y el contador no, así que pueden no coincidir ("★ 4.2 (8 reseñas)" calculado con 10 votos). Hay que decidir si se muestran votos y reseñas por separado o si se documenta.
-4. **Sugerencia, no es parte del contrato: medir cuánto tarda la limpieza completa.** El profesor tiene que poder probar la app en unos 10 minutos desde cero. El recomendador tarda ≈6 minutos en embeber los plots y lo hace en paralelo con la limpieza (recomendador, 4.4), así que sirve saber cuál de los dos termina último. **Medición parcial (2026-11-20):** las reglas sin LLM tardan ≈4 s sobre todo el dataset, en memoria, y **≈12 s contra Mongo desde cero** (copia cruda, lectura, limpieza y escritura de documentos y auditoría). Falta medir la inferencia con el LLM (≈1.900 llamadas), que va a ser la parte lenta.
+4. **Sugerencia, no es parte del contrato: medir cuánto tarda la limpieza completa.** El profesor tiene que poder probar la app en unos 10 minutos desde cero. El recomendador tarda ≈6 minutos en embeber los plots y lo hace en paralelo con la limpieza (recomendador, 4.4), así que sirve saber cuál de los dos termina último. **Medición parcial (2026-11-20):** las reglas sin LLM tardan ≈4 s sobre todo el dataset, en memoria, y **≈12 s contra Mongo desde cero** (copia cruda, lectura, limpieza y escritura de documentos y auditoría). Falta medir la inferencia con el LLM (≈1.900 llamadas), que va a ser la parte lenta. **Actualización (2026-12-01):** con B16 al LLM le quedan 5 reseñas, así que deja de ser la parte lenta.
 5. **Revisar los nombres nuevos que leen el `backend` y el `recommender`:** la marca en `cleaning` (`_id: "state"`, campo `status`), la auditoría en `audit` y el mensaje de `data.cleaned` (sección 7, cambios del 2026-11-20).
 
 ### Para la cátedra

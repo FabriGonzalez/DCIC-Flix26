@@ -191,8 +191,9 @@ class FakeRater:
 
 @pytest.fixture
 def dbWithUnrated(rawDb):
-    # Sin rating y sin "N stars" en el texto: le toca al LLM (B15).
-    rawDb.reviews.insert_one(_review(NO_RATING, OTHER, user_id="usr_0003", rating=None))
+    # Sin rating, sin "N stars" y con un texto que no tiene otra reseña (B16): le toca al LLM (B15).
+    comment = "A comment that no other review has."
+    rawDb.reviews.insert_one(_review(NO_RATING, OTHER, user_id="usr_0003", rating=None, comment=comment))
     return rawDb
 
 

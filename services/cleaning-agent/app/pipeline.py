@@ -10,6 +10,7 @@ from datetime import datetime
 from app.duplicates import dedupeMovies
 from app.movies import cleanMovie
 from app.reviews import cleanReview
+from app.sameText import copyRatingFromSameText
 from app.votes import countVisibleComments, resolveReviews
 
 
@@ -49,6 +50,10 @@ def clean(movies: list[dict], reviews: list[dict], datasetCreated: datetime) -> 
 
     # 3 a 5. Reasignar, votos duplicados, soft delete y comentarios ocultos.
     cleanReviews, changes = resolveReviews(cleanMovies, cleanReviews, mergedInto)
+    _collect(reviewChanges, changes)
+
+    # Rating copiado de reseñas con el mismo texto (B16), antes del LLM.
+    cleanReviews, changes = copyRatingFromSameText(cleanReviews)
     _collect(reviewChanges, changes)
 
     # 6. Contador de reseñas visibles.

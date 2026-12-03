@@ -731,6 +731,8 @@ El código está en [services/recommender/app](../services/recommender/app/):
 
 Quedan **1.884 reseñas activas con `rating: null`**: sin `LLM_API_KEY`, el `cleaning-agent` no infiere las estrellas del comentario. El contrato lo admite (pendiente 10). El `recommender` las descarta como votos y las cuenta en el log.
 
+**Actualización (2026-12-01):** con la regla B16 (ANOMALIAS, sección 7) 1.879 de esas reseñas reciben el rating de otras con el mismo texto, así que sin key quedan 5 en `null`. Los parámetros de arriba se calcularon sin esos votos.
+
 **Fallas probadas:**
 
 | Falla | Comportamiento |
