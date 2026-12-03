@@ -5,6 +5,7 @@ import { Card } from "./Card";
 import { ForYouRow } from "./ForYouRow";
 import { GenreRows } from "./GenreRows";
 import { fetchMovies, type CatalogResult } from "./movies";
+import { useRetryOnReconnect } from "./status";
 
 const countFormat = new Intl.NumberFormat("es-AR");
 
@@ -34,6 +35,7 @@ export function Catalog() {
     });
     return () => controller.abort();
   }, [query, page, attempt]);
+  useRetryOnReconnect(result, () => setAttempt((n) => n + 1));
 
   const goToPage = (next: number) => {
     setParams(query ? { q: query, page: String(next) } : { page: String(next) });

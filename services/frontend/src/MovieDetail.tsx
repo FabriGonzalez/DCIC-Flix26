@@ -19,7 +19,7 @@ import {
 import { usePendingVotes } from "./pending";
 import { Poster } from "./Poster";
 import { fetchSimilar, type SimilarResult } from "./similar";
-import { isReady, useSystemStatus } from "./status";
+import { isReady, useRetryOnReconnect, useSystemStatus } from "./status";
 import { useUser } from "./user";
 import { VoteForm } from "./VoteForm";
 
@@ -49,6 +49,7 @@ export function MovieDetailPage() {
     });
     return () => controller.abort();
   }, [id, attempt, navigate]);
+  useRetryOnReconnect(result, () => setAttempt((n) => n + 1));
 
   if (result.kind === "loading") {
     return <p className="muted">Cargando…</p>;
@@ -190,6 +191,7 @@ function VoteAndReviews({ movieId }: { movieId: string }) {
     });
     return () => controller.abort();
   }, [movieId, attempt]);
+  useRetryOnReconnect(result, () => setAttempt((n) => n + 1));
 
   const pending = user === null ? null : pendingVotes.get(user.id, movieId);
   const shown = result.kind === "loaded" ? withOwnVote(result.data, user, pending) : null;

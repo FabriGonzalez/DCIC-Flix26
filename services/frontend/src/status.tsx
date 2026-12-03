@@ -4,7 +4,9 @@
 // useSystemStatus(). Si cada uno consultara por su cuenta, habría el doble de pedidos y
 // el aviso y el formulario de voto podrían mostrar estados distintos.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+
+import type { Fetched } from "./api";
 
 export type SystemState = "cleaning" | "indexing" | "ready";
 
@@ -21,6 +23,8 @@ export interface SystemStatus {
    * con "ready" ya no se consulta, y el sistema pudo dejar de estar listo después.
    */
   recheck: () => void;
+  /** Cuántas veces el backend volvió a responder después de no responder. Ver useRetryOnReconnect. */
+  reconnects: number;
 }
 
 const POLL_MS = 3000;
@@ -50,6 +54,8 @@ const StatusContext = createContext<SystemStatus | null>(null);
 export function StatusProvider({ children }: { children: ReactNode }) {
   const [result, setResult] = useState<StatusResult>({ kind: "loading" });
   const [round, setRound] = useState(0); // recheck() lo incrementa y la consulta vuelve a empezar
+  const [reconnects, setReconnects] = useState(0);
+  const lastKind = useRef<StatusResult["kind"]>("loading"); // sobrevive a un recheck(): una ronda nueva no es una reconexión
 
   useEffect(() => {
     let active = true;
@@ -61,6 +67,8 @@ export function StatusProvider({ children }: { children: ReactNode }) {
       if (!active) return;
       // Mismo estado, mismo objeto: así los que leen el contexto no se vuelven a dibujar cada 3 s.
       setResult((previous) => (sameResult(previous, next) ? previous : next));
+      if (lastKind.current === "unknown" && next.kind === "known") setReconnects((n) => n + 1);
+      lastKind.current = next.kind;
       if (next.kind !== "known" || next.state !== "ready") {
         timer = setTimeout(poll, POLL_MS);
       }
@@ -74,7 +82,7 @@ export function StatusProvider({ children }: { children: ReactNode }) {
   }, [round]);
 
   const recheck = useCallback(() => setRound((n) => n + 1), []);
-  const value = useMemo(() => ({ result, recheck }), [result, recheck]);
+  const value = useMemo(() => ({ result, recheck, reconnects }), [result, recheck, reconnects]);
   return <StatusContext value={value}>{children}</StatusContext>;
 }
 
@@ -88,4 +96,28 @@ export function useSystemStatus(): SystemStatus {
 
 export function isReady(result: StatusResult): boolean {
   return result.kind === "known" && result.state === "ready";
+}
+
+/**
+ * Repite un pedido que falló porque el backend no respondía (502, 503, 504, sin red), cuando
+ * vuelve a responder. Pasa en el primer arranque: la página abre antes que el backend.
+ * Si el estado ya era "ready", el aviso no consulta más: se le pide que vuelva a consultar,
+ * y así se entera de cuándo vuelve.
+ */
+export function useRetryOnReconnect(result: { kind: "loading" } | Fetched<unknown>, retry: () => void): void {
+  const { reconnects, recheck } = useSystemStatus();
+  const unreachable = result.kind === "failed" && (result.status === undefined || result.status >= 502);
+  // La última versión de retry sin ponerla en las dependencias: suele ser una función nueva en cada render.
+  const latest = useRef({ unreachable, retry });
+  useEffect(() => {
+    latest.current = { unreachable, retry };
+  });
+
+  useEffect(() => {
+    if (unreachable) recheck();
+  }, [unreachable, recheck]);
+
+  useEffect(() => {
+    if (reconnects > 0 && latest.current.unreachable) latest.current.retry();
+  }, [reconnects]);
 }
