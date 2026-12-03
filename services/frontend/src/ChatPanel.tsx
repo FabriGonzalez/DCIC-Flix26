@@ -10,6 +10,7 @@ import {
   type AvailabilityResult,
   type ChatMessage,
 } from "./chat";
+import { ChatIcon } from "./icons";
 import type { MovieCard } from "./movies";
 import { Poster } from "./Poster";
 import { isReady, useSystemStatus } from "./status";
@@ -30,7 +31,7 @@ export function ChatHost() {
     <>
       {!open && (
         <button className="chat-launcher primary" onClick={() => setOpen(true)}>
-          <span aria-hidden="true">💬</span> Asistente
+          <ChatIcon /> Preguntale al asistente
         </button>
       )}
       <ChatPanel key={user?.id ?? "sin-usuario"} open={open} onClose={() => setOpen(false)} />

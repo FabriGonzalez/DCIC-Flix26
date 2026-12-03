@@ -2,10 +2,13 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { Card } from "./Card";
+import { FeaturedHero } from "./FeaturedHero";
+import { useForYou } from "./forYou";
 import { ForYouRow } from "./ForYouRow";
 import { GenreRows } from "./GenreRows";
 import { GENRES, genreLabel } from "./genres";
 import { fetchMovies, type CatalogResult } from "./movies";
+import { useRankings } from "./rankings";
 import { useRetryOnReconnect } from "./status";
 
 const countFormat = new Intl.NumberFormat("es-AR");
@@ -63,12 +66,7 @@ export function Catalog() {
   return (
     <section className="catalog">
       {/* Las filas solo en el catálogo "de entrada": al buscar o cambiar de página, estorban. */}
-      {!query && !genre && page === 1 && (
-        <>
-          <ForYouRow />
-          <GenreRows />
-        </>
-      )}
+      {!query && !genre && page === 1 && <Home />}
       <div className="catalog-heading">
         <h2 className="section-title">{title}</h2>
         <label className="genre-filter">
@@ -85,6 +83,22 @@ export function Catalog() {
       </div>
       <Results result={result} empty={empty} onRetry={() => setAttempt((n) => n + 1)} onPage={goToPage} />
     </section>
+  );
+}
+
+/**
+ * La destacada y las filas. Componente aparte para que los pedidos se hagan solo en la portada
+ * "de entrada", y una sola vez para las dos: la destacada sale de "Para vos" o de los rankings.
+ */
+function Home() {
+  const forYou = useForYou();
+  const rankings = useRankings();
+  return (
+    <>
+      <FeaturedHero forYou={forYou} rankings={rankings} />
+      <ForYouRow forYou={forYou} />
+      <GenreRows rankings={rankings} />
+    </>
   );
 }
 

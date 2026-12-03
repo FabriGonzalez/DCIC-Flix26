@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { useUser } from "./user";
 import { useUserGenres } from "./userGenresContext";
-import { fetchUsers, type User, type UsersResult } from "./users";
+import { fetchUsers, initials, type User, type UsersResult } from "./users";
 
 // Igual que el catálogo: espera desde la última tecla, para no pedir por cada letra.
 const SEARCH_DELAY_MS = 300;
@@ -22,7 +22,12 @@ export function UserPicker() {
       <button className="user-button" aria-haspopup="dialog" onClick={openPicker}>
         {user ? (
           <>
-            {user.name} <span className="muted">· {user.id}</span>
+            <span className="avatar" aria-hidden="true">
+              {initials(user.name)}
+            </span>
+            <span className="user-button-name">
+              {user.name} <span className="muted">· {user.id}</span>
+            </span>
           </>
         ) : (
           "Elegir usuario"

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 
+import { SearchIcon } from "./icons";
+
 // Espera desde la última tecla antes de buscar: así no sale un pedido por cada letra.
 const SEARCH_DELAY_MS = 300;
 
@@ -35,13 +37,17 @@ export function SearchBox() {
   }, [text, query, genre, onCatalog, navigate]);
 
   return (
-    <input
-      className="search"
-      type="search"
-      placeholder="Buscar por título"
-      aria-label="Buscar por título"
-      value={text}
-      onChange={(event) => setText(event.target.value)}
-    />
+    // El label envuelve la lupa y el input: un clic en la lupa también enfoca el cuadro.
+    <label className="search-box">
+      <SearchIcon />
+      <input
+        className="search"
+        type="search"
+        placeholder="Buscar por título"
+        aria-label="Buscar por título"
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+      />
+    </label>
   );
 }

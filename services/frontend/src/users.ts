@@ -24,3 +24,9 @@ export function fetchUsers(query: string, signal: AbortSignal): Promise<UsersRes
   if (query.trim()) params.set("q", query.trim());
   return getJson<UsersPage>(`/api/users?${params}`, signal);
 }
+
+/** Para el círculo del usuario y de cada reseña: "Lucía Fernández" → "LF". Sin nombre, "?". */
+export function initials(name: string | null): string {
+  const letters = (name ?? "").split(/\s+/).filter(Boolean).map((word) => word[0].toUpperCase());
+  return letters.slice(0, 2).join("") || "?";
+}
