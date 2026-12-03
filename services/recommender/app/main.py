@@ -1,7 +1,8 @@
 """recommender: motor de recomendaciones (docs/recomendador.md, sección 9).
 
     lifecycle.py  embeddings, limpieza, indexado y WR cada 60 s (9.2)
-    api.py        las rutas para el backend (9.4)
+    api.py        las rutas para el backend (9.4) y la búsqueda por trama del chat
+    query.py      el modelo para embeber las consultas de /search
 
 /health (D12): críticas Mongo, Rabbit y la topología, más "ready", "phase", "movies" y
 "votes". El código HTTP depende solo de las críticas: mientras embebe o indexa, el
@@ -27,8 +28,9 @@ from dcicflix_common import logging as logs
 from dcicflix_common.aio.service import DataService
 from dcicflix_common.config import ConfigError
 
-from app import api
+from app import api, model
 from app.lifecycle import Recommender
+from app.query import QueryEmbedder
 
 SERVICE = "recommender"
 PORT = 8000
@@ -55,7 +57,7 @@ def create_app(on_fatal) -> FastAPI:
         response.status_code, body = data.health()
         return {**body, **recommender.state()}
 
-    api.install(app, recommender)
+    api.install(app, recommender, QueryEmbedder(model.load))
     return app
 
 

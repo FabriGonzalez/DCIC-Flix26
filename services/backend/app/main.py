@@ -1,8 +1,8 @@
 """backend: /health (D12), /status (status.py), /audit (audit.py), /movies (catalog.py), la ficha (movie.py,
-reviews.py), las similares (similar.py), las filas por género (rankings.py), "Para vos" (for_you.py), los géneros del usuario (user_genres.py), los votos (votes.py, publisher.py) y /users (users.py).
+reviews.py), las similares (similar.py), las filas por género (rankings.py), "Para vos" (for_you.py), los géneros del usuario (user_genres.py), los votos (votes.py, publisher.py), /users (users.py) y el chat (chat.py).
 
-Críticas: Mongo, Rabbit y la topología. Informativa: el recommender. Si no está
-listo, el backend sigue sano y el catálogo, navegable.
+Críticas: Mongo, Rabbit y la topología. Informativas: el recommender y el chat. Si no
+están, el backend sigue sano y el catálogo, navegable.
 
 Ante un error irrecuperable (D14), detiene uvicorn y el proceso termina con código 1;
 `restart: unless-stopped` lo vuelve a levantar.
@@ -23,7 +23,7 @@ from dcicflix_common import logging as logs
 from dcicflix_common.aio.service import DataService
 from dcicflix_common.config import ConfigError
 
-from app import audit, catalog, for_you, movie, publisher, rankings, recommender as recommender_api, reviews, similar, status, user_genres, users, votes
+from app import audit, catalog, chat, for_you, movie, publisher, rankings, recommender as recommender_api, reviews, similar, status, user_genres, users, votes
 
 SERVICE = "backend"
 PORT = 8000
@@ -35,7 +35,11 @@ def create_app(on_fatal) -> FastAPI:
     http = httpx.AsyncClient(timeout=3)
     recommender_url = config.recommender_url()
     recommender = status.RecommenderProbe(http, recommender_url)
-    data = DataService(SERVICE, on_fatal=on_fatal, info={"recommender": recommender.check})
+    chat_url = config.chat_url()
+    chat_probe = chat.ChatProbe(http, chat_url)
+    # Aparte del de 3 s: una respuesta del chat tarda varios segundos (chat.TIMEOUT).
+    chat_http = httpx.AsyncClient(timeout=chat.TIMEOUT)
+    data = DataService(SERVICE, on_fatal=on_fatal, info={"recommender": recommender.check, "chat": chat_probe.check})
     user_loader = users.UserLoader(data.mongo, on_fatal=on_fatal)
 
     @asynccontextmanager
@@ -46,6 +50,7 @@ def create_app(on_fatal) -> FastAPI:
         await user_loader.stop()
         await data.stop()
         await http.aclose()
+        await chat_http.aclose()
 
     app = FastAPI(title="DCIC-Flix backend", lifespan=lifespan)
 
@@ -280,6 +285,42 @@ def create_app(on_fatal) -> FastAPI:
             response.status_code = 404
             return UNKNOWN_USER
         return found
+
+    # El chat (chat.py), como los votos: 409 mientras el sistema no está listo (C6).
+    @app.get("/chat/status")
+    async def chat_status(response: Response) -> dict:
+        try:
+            state = status.combine(await status.read_mark(data.mongo), recommender.ready)
+        except PyMongoError:
+            response.status_code = 503
+            return {"detail": "no se pudo leer la marca de limpieza"}
+        return chat.availability(state, chat_probe)
+
+    @app.post("/chat")
+    async def chat_message(response: Response, body: Any = Body(None)) -> dict:
+        # Any: el formato de los mensajes lo valida el chat; acá solo la forma general.
+        try:
+            messages, user_id = chat.parse(body)
+        except chat.Invalid as exc:
+            response.status_code = 422
+            return {"detail": str(exc)}
+        if user_id is not None and not user_loader.loaded:
+            response.status_code = 503
+            return USERS_LOADING
+        try:
+            if not await recommendations_ready():
+                response.status_code = 409
+                return {"detail": "el chat se habilita cuando el sistema está listo"}
+            return await chat.ask(chat_http, chat_url, http, recommender_url, data.mongo, messages, user_id)
+        except chat.UnknownUser:
+            response.status_code = 404
+            return UNKNOWN_USER
+        except chat.ChatError as exc:
+            response.status_code = exc.status_code
+            return {"detail": exc.detail}
+        except PyMongoError:
+            response.status_code = 503
+            return {"detail": "no se pudo leer el catálogo"}
 
     return app
 

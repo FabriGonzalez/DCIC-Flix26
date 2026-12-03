@@ -1,6 +1,6 @@
 # Esqueleto de contenedores
 
-> **Estado: plan final, aprobado el 2026-11-16.** F1 a F7 implementadas: los criterios 1 a 5 se cumplen (comprobado en un clon limpio), el 6 lo prueban los tests `slow`, y el modo desarrollo funciona con `--profile dev`. Queda F8 (CI, opcional). El porqué de cada elección está en el [registro de decisiones](#registro-de-decisiones); el cómo, en [Diseño](#diseño); el orden de trabajo, en [Fases de implementación](#fases-de-implementación).
+> **Estado: plan final, aprobado el 2026-11-16.** F1 a F7 implementadas: los criterios 1 a 5 se cumplen (comprobado en un clon limpio), el 6 lo prueban los tests `slow`, y el modo desarrollo funciona con `--profile dev`. El porqué de cada elección está en el [registro de decisiones](#registro-de-decisiones); el cómo, en [Diseño](#diseño); el orden de trabajo, en [Fases de implementación](#fases-de-implementación).
 
 ## Objetivo
 
@@ -48,7 +48,7 @@ Levantar con `docker compose up --build` la arquitectura de contenedores descrit
 | D13 | Health de los workers sin HTTP | **Archivo de latido** `/tmp/health.json`: un hilo `daemon` del helper `sync/` cada 10 s; válido por 30 s; el healthcheck es `python -m dcicflix_common.sync.healthcheck` | Chequeo con conexiones nuevas; mini servidor HTTP | Mide las conexiones reales del proceso, no abre puertos y no da falsos *unhealthy* mientras el `cleaning-agent` trabaja. |
 | D14 | *Unhealthy* que no se reinicia | **Reconectar lo recuperable, morir ante lo irrecuperable:** el helper reintenta ante errores de conexión; ante un canal cerrado por protocolo o una topología que deja de verificarse, el proceso termina con código 1 y `unless-stopped` lo levanta | Watchdog por tiempo (reinicios inútiles con Mongo caído); contenedor `autoheal` (necesita `docker.sock`) | Elegido por el usuario. Usa lo que ya tiene Compose, sin componentes extra. Límite aceptado: un deadlock queda *unhealthy* sin reinicio. |
 | D15 | Configuración sin pasos manuales | **Valores de desarrollo por defecto en el compose** (`${VAR:-valor}`); `.env` opcional que los sobrescribe; `LLM_API_KEY` vacía por defecto | `.env` obligatorio (cambia el criterio 1); `.env` commiteado (riesgo de commitear la key real) | Elegido por el usuario. Cumple el criterio 1 y la key real nunca va a Git. Las contraseñas por defecto no exponen nada: Mongo y Rabbit solo están en `internal-net`. |
-| D16 | Dónde corren las verificaciones | **pytest en el host** que maneja la CLI de `docker compose` con `subprocess` (sin SDK de Docker); tests estáticos y dinámicos separados por marcas | Contenedor de tests (necesita `docker.sock` y no ve el puerto del host); script bash o PowerShell (depende del shell, comparaciones frágiles) | Elegido por el usuario. Prueba los 6 criterios desde donde se observan y corre igual en Windows, Linux y CI. |
+| D16 | Dónde corren las verificaciones | **pytest en el host** que maneja la CLI de `docker compose` con `subprocess` (sin SDK de Docker); tests estáticos y dinámicos separados por marcas | Contenedor de tests (necesita `docker.sock` y no ve el puerto del host); script bash o PowerShell (depende del shell, comparaciones frágiles) | Elegido por el usuario. Prueba los 6 criterios desde donde se observan y corre igual en Windows y Linux. |
 
 ## Diseño
 
@@ -346,7 +346,7 @@ frontend: sin depends_on
 
 ### Configuración (D15)
 
-- Cada servicio recibe **solo sus variables** por `environment:`, con anclas YAML (`x-mongo-env`, `x-rabbit-env`). Sin `env_file` común: la key del LLM llega solo a `backend` y `cleaning-agent`.
+- Cada servicio recibe **solo sus variables** por `environment:`, con anclas YAML (`x-mongo-env`, `x-rabbit-env`). Sin `env_file` común: la key del LLM llega solo a `cleaning-agent` y `chat` (el `backend` la recibía sin usarla; se la sacó con el chat, [chat.md](chat.md), C15).
 - `config.py` arma la URI de Mongo con `authSource=admin` y la contraseña escapada con `quote_plus`.
 - `MONGO_DB=peliculas-proyectos` fijo en el compose, fuera de `.env`: el `mongo-init.sh` lo tiene escrito en el código.
 - `LLM_API_KEY` es opcional en `config.py`; el resto de las variables son obligatorias.
@@ -373,6 +373,7 @@ frontend: sin depends_on
 - **La salida a internet se prueba por IP (`1.1.1.1:443`) y por nombre (`one.one.one.one:443`).** Medido: en un contenedor que solo está en `internal-net`, Docker ni siquiera resuelve nombres externos (`Temporary failure in name resolution`). Probar solo por nombre no distinguiría "sin DNS" de "sin ruta". Por IP da `Network is unreachable`: el aislamiento es real.
 - Comprobado que los tests fallan con la matriz equivocada, y que se saltean con un destino inalcanzable desde el host.
 - **En F4:** el `backend` resuelve `mongodb`, `rabbitmq` y `recommender` y sale a internet (criterio 4: traducción y chat); el `recommender` no sale y no resuelve `frontend`. `test_health_http` pide `/health` desde adentro de cada contenedor y exige las críticas y las informativas de `spec.HTTP_HEALTH_INFO`.
+  - **Con el chat ([chat.md](chat.md)):** el LLM del chat lo llama el servicio `chat`, que sale por `egress-net`; el `backend` lo alcanza por `internal-net`. El `backend` sigue en `public-net`, que tiene salida, por si la traducción la necesita. `spec.HTTP_HEALTH_CRITICAL` dice las críticas de cada servicio: el `chat` no usa Rabbit.
 - Cada fase agrega los tests de lo que construye.
 
 ## Fases de implementación
@@ -388,7 +389,6 @@ Cada fase es un commit (o pocos), termina con `docker compose up --build` sano y
 | **F5. Frontend** | React + TS (Vite) con una pantalla que muestra `/api/health`; Dockerfile de 2 etapas; `nginx.conf` con el resolver por pedido | `localhost:8080` y `/api/health` → 200; aislamiento del `frontend`; criterios 1 a 5 completos |
 | **F6. Resiliencia y persistencia** | Test `slow` de persistencia; prueba de reconexión (parar y volver a levantar `rabbitmq` y `mongodb`) | Criterio 6; los servicios vuelven a *healthy* sin intervención |
 | **F7. Modo desarrollo** | `frontend-dev` con perfil `dev` (D5) | `docker compose --profile dev up`: recarga en caliente en `localhost:5173` |
-| F8. CI (opcional) | GitHub Actions que corre `static` en cada push y `dynamic` en los PR | El workflow en verde |
 
 Por qué este orden:
 
@@ -396,7 +396,7 @@ Por qué este orden:
 - **`sync/` antes que `aio/`:** lo usa `topology-init`, que es requisito de todos los demás servicios.
 - **Workers antes que el `backend`:** prueban latido y topología sin sumar FastAPI al mismo tiempo, así una falla queda localizada en una capa.
 - **`frontend` al final del camino principal:** es lo único que depende del `backend` y cierra los criterios 2 a 4.
-- **F6 a F8 no bloquean nada:** prueban lo existente o agregan comodidad.
+- **F6 y F7 no bloquean nada:** prueban lo existente o agregan comodidad.
 
 ## Pendientes
 

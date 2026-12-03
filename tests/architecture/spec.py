@@ -30,14 +30,20 @@ LONG_LIVED_RESTART = "unless-stopped"
 REACHABILITY = {
     "frontend": {
         "resolves": {"backend"},
-        "not_resolves": {"mongodb", "rabbitmq", "recommender"},  # criterio 4
+        "not_resolves": {"mongodb", "rabbitmq", "recommender", "chat"},  # criterio 4; chat: C2
         # public-net no puede ser internal: el backend sale a internet por ella.
         "internet": True,
     },
     "backend": {
-        "resolves": {"mongodb", "rabbitmq", "recommender"},
+        "resolves": {"mongodb", "rabbitmq", "recommender", "chat"},
         "not_resolves": set(),
-        "internet": True,  # public-net: API del LLM (traducción y chat)
+        # public-net. El chat ya no lo necesita (sale por egress-net); la traducción, a decidir.
+        "internet": True,
+    },
+    "chat": {
+        "resolves": {"mongodb", "recommender"},
+        "not_resolves": {"frontend"},  # C2: el frontend le llega a través del backend
+        "internet": True,  # egress-net: API del LLM
     },
     "recommender": {
         "resolves": {"mongodb", "rabbitmq"},
@@ -56,10 +62,18 @@ REACHABILITY = {
     },
 }
 
-# Servicios con /health HTTP en el 8000, y sus dependencias informativas (D12).
+# Servicios con /health HTTP en el 8000: sus dependencias críticas y las informativas (D12).
+# El chat no usa colas: su única crítica es Mongo.
+DATA_CRITICAL = {"mongodb", "rabbitmq", "topology"}
+HTTP_HEALTH_CRITICAL = {
+    "backend": DATA_CRITICAL,
+    "recommender": DATA_CRITICAL,
+    "chat": {"mongodb"},
+}
 HTTP_HEALTH_INFO = {
-    "backend": {"recommender"},
+    "backend": {"recommender", "chat"},
     "recommender": set(),
+    "chat": {"recommender"},
 }
 
 # Destinos para probar la salida a internet: por IP (ruta) y por nombre (DNS + ruta).

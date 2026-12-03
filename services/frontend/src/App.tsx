@@ -2,6 +2,7 @@ import { Link, Route, Routes } from "react-router";
 
 import { AuditPage } from "./AuditPage";
 import { Catalog } from "./Catalog";
+import { ChatHost } from "./ChatPanel";
 import { GenresDialogHost } from "./GenresDialog";
 import { MovieDetailPage } from "./MovieDetail";
 import { NotFound } from "./NotFound";
@@ -54,6 +55,8 @@ function Layout() {
       </main>
       {/* Fuera de Routes: el onboarding se abre sobre la portada; la edición, en cualquier pantalla. */}
       <GenresDialogHost />
+      {/* Fuera de Routes: la conversación sigue al navegar (docs/chat.md, C5). */}
+      <ChatHost />
     </>
   );
 }
