@@ -475,6 +475,3 @@ No se eligió el mejor porque la prueba no puede medir lo que aporta el plot: lo
 - El peso del plot es por criterio, no medido.
 - Al sumar sobre vecinas precalculadas, se recomienda lo que se parece **mucho a alguna** película votada, no lo que se parece un poco a todas, y un voto negativo solo hunde a sus vecinas.
 
-## Pendiente
-
-- **Traducción con LLM (opcional):** la otra integración con LLM en la interfaz. No es obligatoria y puede que no se haga. El chat está hecho ([docs/chat.md](docs/chat.md)).
