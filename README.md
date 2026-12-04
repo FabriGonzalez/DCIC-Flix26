@@ -243,6 +243,22 @@ La colección `users` la carga el `backend` cada vez que arranca: `{_id, name, e
 
 Los tres funcionan aunque el sistema no esté listo. Los de usuario responden `404` si el usuario no existe y `503` si los usuarios se están cargando o Mongo no responde.
 
+### Errores en pantalla
+
+Cuando un pedido falla, el mensaje muestra el código HTTP junto a "Reintentar", por ejemplo "No pudimos cargar las reseñas (HTTP 502)". Es a propósito: el código dice qué tramo falló sin tener que abrir los logs.
+
+| En pantalla | Qué pasó |
+|---|---|
+| `HTTP 502` | nginx no llega al `backend` (caído o arrancando) |
+| `HTTP 504` | nginx tenía la dirección del `backend`, pero no contestó en 3 s (recién detenido) |
+| `HTTP 503` | el `backend` responde, pero algo de lo que depende no: Mongo, RabbitMQ, el `recommender` o el `chat` |
+| sin respuesta | no hubo respuesta en 8 s |
+| error de red | el navegador no llega al `frontend` |
+
+Donde el 503 tiene un significado más preciso, se traduce a un texto: los usuarios ("todavía no están disponibles"), el voto ("el servicio no responde") y el chat ("El asistente no responde ahora"). Ante un 409 (el sistema dejó de estar listo), el `frontend` vuelve a consultar `/status`: el voto y la auditoría lo explican con un texto, y las filas de recomendaciones se ocultan hasta que el estado vuelve a `ready`.
+
+Se descartó un mensaje genérico del tipo "algo salió mal", porque ocultaba si el problema era el `backend` o una de sus dependencias.
+
 ## Flujos
 
 ### Arranque en frío
