@@ -332,21 +332,21 @@ Decisiones que el análisis no definía y aparecieron al escribir el código. La
 
 ### Para el grupo
 
-1. **¿Qué campos de `movies` usan la ficha y el recomendador?** Define cuánto invertir en cada campo. Por ejemplo, `tomatoes` (A26, A27) hoy no se corrige porque no se sabe si se usa.
+1. ~~**¿Qué campos de `movies` usan la ficha y el recomendador?**~~ Resuelto (2026-12-03): ningún servicio lee `tomatoes`, así que A26 y A27 quedan sin corregir. La tarjeta usa `title`, `year`, `poster`, `genres`, `imdb.rating` e `imdb.votes`. La ficha agrega la trama, el tipo, la duración, la clasificación, directores, elenco, países, idiomas y premios (README, "Ficha").
 2. ~~**`mergedInto` en las copias fusionadas.**~~ Resuelto (2026-11-20): se incluye en el contrato (sección 7).
-3. **Promedio de estrellas vs. contador de reseñas (A16):** el promedio incluye los votos de reseñas con comentario oculto y el contador no, así que pueden no coincidir ("★ 4.2 (8 reseñas)" calculado con 10 votos). Hay que decidir si se muestran votos y reseñas por separado o si se documenta.
-4. **Sugerencia, no es parte del contrato: medir cuánto tarda la limpieza completa.** El profesor tiene que poder probar la app en unos 10 minutos desde cero. El recomendador tarda ≈6 minutos en embeber los plots y lo hace en paralelo con la limpieza (recomendador, 4.4), así que sirve saber cuál de los dos termina último. **Medición parcial (2026-11-20):** las reglas sin LLM tardan ≈4 s sobre todo el dataset, en memoria, y **≈12 s contra Mongo desde cero** (copia cruda, lectura, limpieza y escritura de documentos y auditoría). Falta medir la inferencia con el LLM (≈1.900 llamadas), que va a ser la parte lenta. **Actualización (2026-12-01):** con B16 al LLM le quedan 5 reseñas, así que deja de ser la parte lenta.
-5. **Revisar los nombres nuevos que leen el `backend` y el `recommender`:** la marca en `cleaning` (`_id: "state"`, campo `status`), la auditoría en `audit` y el mensaje de `data.cleaned` (sección 7, cambios del 2026-11-20).
+3. ~~**Promedio de estrellas vs. contador de reseñas (A16).**~~ Resuelto (2026-12-03): el problema no se da, porque ninguna pantalla muestra un promedio de las estrellas de las reseñas. La ficha muestra el puntaje de IMDb (`imdb.rating`, de 0 a 10) con sus votos (`imdb.votes`), y debajo "N reseñas", que cuenta todas las reseñas activas, también las de comentario oculto. Esas aparecen en la lista con nombre, estrellas y fecha, sin texto. `num_mflix_comments` (reseñas con comentario visible) lo mantienen el `cleaning-agent` y el `ingest-consumer`, pero hoy ninguna pantalla lo muestra.
+4. ~~**Medir cuánto tarda la limpieza completa.**~~ Resuelto (2026-12-03): con B16 al LLM le quedan 5 reseñas y la limpieza tarda unos 30–40 s contra Mongo desde cero. Desde que se levantan los contenedores hasta `ready` pasan unos 3 minutos, porque lo que más tarda es el recomendador (README, primer arranque).
+5. ~~**Revisar los nombres nuevos que leen el `backend` y el `recommender`.**~~ Resuelto (2026-12-03): el `backend` (`/status`, `/audit`) y el `recommender` ya leen la marca en `cleaning`, la auditoría en `audit` y el mensaje `data.cleaned`, y funcionan de punta a punta.
 
 ### Para la cátedra
 
-1. **Pósters rotos (A24):** ¿vale la pena recuperarlos desde TMDB buscando por `imdb.id`, o alcanza con el póster genérico en el frontend?
+1. ~~**Pósters rotos (A24): ¿recuperarlos desde TMDB por `imdb.id`?**~~ Resuelto (2026-12-03): no se usa TMDB. Cuando una película no tiene póster o la imagen no carga, el frontend muestra una carátula genérica: un recuadro oscuro con un ícono de claqueta y el título de la película ([Poster.tsx](../services/frontend/src/Poster.tsx)). Así no se agrega una dependencia externa ni otra API key, y el respaldo hace falta igual, porque una URL externa se puede romper en cualquier momento.
 
 ## 9. Limitaciones conocidas
 
 - **Caracteres `è` (A13):** el 25 % de las películas tiene texto con caracteres perdidos, y no se corrige en esta versión.
 - **Homónimos en listas de personas (A18):** dos personas con el mismo nombre exacto se tratan como repetidas. Tampoco se distinguirían en pantalla.
 - **`circa` frente a una fecha exacta del mismo año (B13):** no se puede saber cuál es posterior. Hoy no hay casos.
-- **Pósters (A24):** el ≈12 % de imágenes rotas es una estimación por muestra, y la cifra cambia con el tiempo.
+- **Pósters (A24):** el ≈12 % de imágenes rotas es una estimación por muestra, y la cifra cambia con el tiempo. Esas películas se ven con la carátula genérica (sección 8, "Para la cátedra").
 - **`released`, `tomatoes.dvd` y `tomatoes.critic`** se conservan como vienen aunque tengan valores dudosos.
 - **`tomatoes` de dos copias (A5):** en 2 películas fusionadas por A4, `tomatoes` combina subcampos de dos registros distintos (ver sección 7, cambios del 2026-11-20).
