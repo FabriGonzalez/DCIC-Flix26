@@ -4,8 +4,6 @@ Plataforma web de catálogo cinematográfico con microservicios, agente de limpi
 
 Proyecto final de Tópicos Avanzados de Desarrollo Web (DCIC, UNS), edición 2026.
 
-> **Estado del documento:** describe el diseño de arquitectura acordado por el grupo. La implementación está en curso: el esqueleto de contenedores sigue el plan de [docs/esqueleto-contenedores.md](docs/esqueleto-contenedores.md). Las secciones que dependen de la funcionalidad están listadas en [Pendiente](#pendiente).
-
 ## Ejecución
 
 ```bash
